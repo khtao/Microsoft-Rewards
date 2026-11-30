@@ -620,7 +620,6 @@ REPEAT_DEFAULT = 16      # 中档强度的「最多次数」，也是所有回�
 # 标记名与预设值绑定：带早期标记的存量配置仍需按当前预设再对齐一次，
 # 独立的新标记负责触发这一步。
 REPEAT_PRESET_MARKER = "ui_repeat_preset_20_16_12"
-REPEAT_DEFAULT_MARKER = REPEAT_PRESET_MARKER   # 兼容旧引用
 # 历史档位预设值（含更早的 5）。与新预设 20/16/12 重合的 12、16 也要
 # 按当前档位重新对齐，否则「中档却显示至多 12 轮」会一直留在存量配置里。
 LEGACY_REPEAT_VALUES = frozenset({5, 8, 12, 16})

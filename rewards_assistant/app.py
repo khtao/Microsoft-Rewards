@@ -40,10 +40,8 @@ from .sync import StatusWorker, SyncWorker
 from .timing import ms_text
 from .ui.icons import app_icon
 from .ui.login_dialog import LoginDialog
-# 兼容既有引用：默认实例的 key 保持不变；实际监听一律走
-# ``single_instance_key()``，让不同环境各有自己的 IPC 通道、可同时运行。
-SINGLE_INSTANCE_KEY = "MSRewardsAssistant_SingleInstance_v1"
-
+# 实际监听一律走 ``single_instance_key()``，让不同环境各有自己的 IPC
+# 通道、可同时运行。
 
 def _set_win_app_id() -> None:
     """Windows 下给进程设置 AppUserModelID；多开时按实例区分通知来源。"""

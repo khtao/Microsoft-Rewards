@@ -85,26 +85,6 @@ def _first_visible(page, selectors: list, timeout_ms: int = 8000):
     return None, None
 
 
-def on_engine_domain(page, engine: Engine) -> bool:
-    """当前页面是否已经在 Bing 上（决定能否复用 SERP）。"""
-    try:
-        url = page.url or ""
-    except Exception:
-        return False
-    return "bing.com" in url
-
-
-def _first_visible(page, selectors: list, timeout_ms: int = 8000):
-    for sel in selectors:
-        try:
-            loc = page.locator(sel).first
-            loc.wait_for(state="visible", timeout=max(300, timeout_ms))
-            return loc, sel
-        except Exception:
-            continue
-    return None, None
-
-
 def goto_home(page, engine: Engine, human, log, budget=None, timeout: int = 30000):
     if budget is not None:
         timeout = int(max(4000, min(timeout, budget.left * 1000 * 0.6)))

@@ -36,10 +36,8 @@ def default_log_path() -> str:
     return str(search_log_path())
 
 
-# 不在启动目录写日志；系统登录后自启动时 CWD 常常不可写。
-# 保留常量以兼容旧调用点；运行期统一用 default_log_path() 动态解析。
-DEFAULT_LOG = default_log_path()
-
+# 不在启动目录写日志；系统登录后自启动时 CWD 常常不可写，
+# 运行期统一用 default_log_path() 动态解析。
 
 # ------------------------------------------------------------------ 数据结构
 @dataclass(slots=True)

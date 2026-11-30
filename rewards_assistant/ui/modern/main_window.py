@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import re
 import zipfile
+from collections import deque
 from datetime import datetime
 from pathlib import Path
 from typing import Any, List, Optional, Tuple
@@ -890,7 +891,7 @@ class ModernMainWindow(QWidget):
         theme.set_scheme(theme.resolve_theme(self.prefs["ui_theme"]))
         self._workers: List[QThread] = []
         self._login_ok: Optional[bool] = None
-        self._log_lines: List[str] = []
+        self._log_lines: deque[str] = deque(maxlen=500)
         self._syncing = False
         self._stopping = False
 
@@ -1436,8 +1437,7 @@ class ModernMainWindow(QWidget):
     def log(self, message: str) -> None:
         """唯一运行日志 ``debug.log``：一条 INFO，不再另写一份 run.log。"""
         line = f"[{datetime.now().strftime('%H:%M:%S')}] {redact(message)}"
-        self._log_lines.append(line)
-        self._log_lines = self._log_lines[-500:]
+        self._log_lines.append(line)   # deque(maxlen) 自动丢弃最旧一行，不整表拷贝
         if self.prefs.get("ui_log_enabled", True):
             debug_log.info("ui", redact(message))
 

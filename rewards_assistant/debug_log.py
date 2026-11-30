@@ -21,6 +21,7 @@ import os
 import re
 import traceback
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Optional
 
@@ -28,13 +29,20 @@ from .config import data_dir
 
 DEBUG_LOG_NAME = "debug.log"
 _ENABLED: Optional[bool] = None
+_redact_fn = None                 # session.redact 延迟解析后缓存，避免每条日志查 import
+_dir_ready: set[str] = set()      # 已确认存在的日志目录
 
 LEVELS = ("DEBUG", "INFO", "WARN", "ERROR")
 
 
+@lru_cache(maxsize=16)
+def _log_path_for(directory: str) -> Path:
+    return Path(directory) / DEBUG_LOG_NAME
+
+
 def debug_log_path() -> Path:
-    """唯一运行日志；多开时每个实例一份。"""
-    return data_dir() / DEBUG_LOG_NAME
+    """唯一运行日志；多开时每个实例一份（按数据目录缓存 Path）。"""
+    return _log_path_for(str(data_dir()))
 
 
 def debug_enabled() -> bool:
@@ -61,9 +69,15 @@ def _redact(text: Any) -> str:
     异常堆栈里经常带 ``C:\\Users\\...`` 或 ``/home/...`` 形式的 user-data-dir，
     这里按 ``browser_error_hint`` 的同一套规则再抹一层。
     """
+    global _redact_fn
+    if _redact_fn is None:
+        try:
+            from .session import redact
+            _redact_fn = redact
+        except Exception:
+            _redact_fn = str            # 导入失败也要能写日志，不抛
     try:
-        from .session import redact
-        t = redact(str(text))
+        t = _redact_fn(str(text))
     except Exception:
         t = str(text)
     t = re.sub(r"[A-Za-z]:[\\/][^\s'\"]+", "[本机路径已省略]", t)
@@ -112,11 +126,16 @@ def format_record(level: str, source: str, message: str, *,
 
 def _append(path: Path, lines: list[str]) -> None:
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
+        key = str(path.parent)
+        if key not in _dir_ready:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            _dir_ready.add(key)
+        text = lines[0] if len(lines) == 1 else "\n".join(lines)
         with path.open("a", encoding="utf-8") as f:
-            f.write("\n".join(lines) + "\n")
+            f.write(text + "\n")
     except OSError:
-        pass                      # 日志失败绝不影响业务
+        _dir_ready.discard(str(path.parent))   # 目录可能被删，下次重试
+        pass                                   # 日志失败绝不影响业务
 
 
 # 记录形如：[2026-11-24 15:30:12.123] [INFO] [ui] 消息 | k=v
@@ -150,12 +169,11 @@ def action_log_view(text: str) -> str:
 
 
 def write(level: str, source: str, message: str, *,
-          exc: Optional[BaseException] = None,
-          run_log_summary: bool = False, **fields: Any) -> None:
-    """写一条记录进**唯一**的 debug.log；一条只落一次，不再双写 run.log。
+          exc: Optional[BaseException] = None, **fields: Any) -> None:
+    """写一条记录进**唯一**的 debug.log；一条只落一次。
 
-    ``run_log_summary`` 保留参数兼容旧调用点：导出的 ``run.log`` 视图由
-    :func:`run_log_view()` 从本文件按级别过滤生成，磁盘上不存在第二份。
+    导出的 ``run.log`` 视图由 :func:`run_log_view()` 从本文件按级别过滤生成，
+    磁盘上不存在第二份，也不需要额外的摘要开关。
     """
     level = level.upper()
     if level not in LEVELS:

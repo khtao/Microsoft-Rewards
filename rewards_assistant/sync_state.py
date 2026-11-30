@@ -45,11 +45,7 @@ def record(ok: bool, detail: str = "") -> dict:
     }
     from . import state
     if state.json_set(state.K_LAST_SYNC, entry):
-        try:
-            path().unlink(missing_ok=True)
-            path().with_name(path().name + ".tmp").unlink(missing_ok=True)
-        except OSError:
-            pass
+        state.unlink_quiet(path(), path().with_name(path().name + ".tmp"))
         return entry
     try:
         p = path()
@@ -73,10 +69,7 @@ def last() -> Optional[dict]:
             return None
         if data is not None:
             state.json_set(state.K_LAST_SYNC, data)
-            try:
-                path().unlink(missing_ok=True)
-            except OSError:
-                pass
+            state.unlink_quiet(path())
     return _valid(data)
 
 
@@ -84,11 +77,7 @@ def clear() -> None:
     """退出登录 / 清除本地会话后调用，状态行回到「尚未检测」。"""
     from . import state
     state.kv_delete(state.K_LAST_SYNC)
-    try:
-        path().unlink(missing_ok=True)
-        path().with_name(path().name + ".tmp").unlink(missing_ok=True)
-    except OSError:
-        pass
+    state.unlink_quiet(path(), path().with_name(path().name + ".tmp"))
 
 
 def stamp(entry: Optional[dict]) -> str:

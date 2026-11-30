@@ -1,4 +1,4 @@
-# 架构说明（2.2）
+# 架构说明（2.3）
 
 面向维护者的简要说明，描述当前版本的分层、数据流与设计约束。简介与安装说明见 [README.md](../README.md)。
 
@@ -128,6 +128,58 @@ flowchart LR
 - 旧版四个状态文件、两份日志、两个 `~/.cache` 在首次启动时一次性迁移：凭证搬密文、坏文件按约定删除、旧日志追加进 `debug.log` 后删除；任何一步失败都保留原文件，下次启动重试。
 - 保留 `default_instance.json` 与各 `instances/<id>/instance.json`：前者必须在**导入数据层之前**决定本进程实例 id，后者是 `list_instances()` 扫描目录时的身份锚点，两者都不能并进状态库。
 
+## 性能与代码清理（2.3）
+
+离线基准（200 次操作，多轮中位数，同口径对比改动前）：
+
+| 热路径 | 改动前 | 2.3 | 变化 |
+| --- | --- | --- | --- |
+| `state.kv_set` ×200 | 99.2 ms | 14.5 ms | **−85%** |
+| `debug_log.info` ×200 | 199.3 ms | 4.8 ms | **−98%** |
+| `Settings()` ×200 | 24.4 ms | 16.5 ms | −32% |
+| `state.kv_get` ×200 | 17.8 ms | 16.0 ms | −10% |
+| 启动链（`ensure` + 迁移） | — | 0.47 ms/次 | — |
+
+瓶颈其实**不在磁盘 I/O，而在路径派生**：`state.db_file()` 原来每次都走
+`config.db_path() → data_dir() → instance_home() → base_data_dir()`，每级都读
+环境变量、调 `Path.home()`（`expanduser`）、`mkdir(parents=True)` ×3、重新构造
+`Path`。`kv_set` 一次调用还要算两遍（连接一次、建表检查一次）。
+
+- **路径缓存**：`config._base_root` / `_instance_home_cached` / `_home_str` 用
+  `@lru_cache` 按环境变量组合缓存 `Path`；测试切换 `MS_REWARDS_HOME` /
+  `HOME` / `MS_REWARDS_INSTANCE` 自动命中不同 key，`clear_path_cache()` 可在
+  目录被外部删除后强制重建。进程内实例 id 固定（入口在导入数据层前写入环境
+  变量），所以缓存不会漂移。
+- **一次会话只算一次路径**：`state._session()` 现在 `yield (conn, path)`，
+  `_connect(path)` 与 `_create_schema(conn, path)` 复用同一值；`_kv_ready`
+  按库路径记住「kv 表已存在」，后续读写不再查 `sqlite_master`。损坏重建会
+  `discard` 该标记并重新建表。
+- **journal 模式只设一次**：`PRAGMA journal_mode=DELETE` 从每次连接移到
+  `ensure()`（校正老版本遗留的 WAL），短连接不再重复触发写判断。
+- **日志**：`debug_log` 缓存 `session.redact` 的函数引用、日志目录就绪标记与
+  `debug_log_path()`；每条日志不再重复 `import` 查找、`mkdir` 与 `Path` 构造。
+  一份 `debug.log`、一条记录只落一次的语义不变。
+- **内存**：`ModernMainWindow._log_lines` 从「每条 append 后 `[-500:]` 整表
+  拷贝」改为 `deque(maxlen=500)`。
+
+清理的重复 / 无效代码：
+
+- `engines.py` 里 `on_engine_domain` 与 `_first_visible` **各定义了两次**，
+  第一份被第二份静默覆盖，是纯死代码，已删除。
+- `ui/login_guide.py` 未使用的 `QApplication` 导入删除。
+- 原先散在 `config` / `credentials` / `sync_state` / `state` 的
+  「`try: p.unlink(missing_ok=True); except OSError: pass`」共 20 处，统一为
+  `state.unlink_quiet(*paths)`；语义不同的「删除失败要标记迁移未完成」分支
+  保留原样，没有强行合并。
+- `credentials.data_dir()` 不再自己派生一遍路径，委托 `config.data_dir()`，
+  保留函数名兼容诊断与旧调用点。
+- `tests/test_perf_cleanup.py` 用静态契约锁住以上结构，防止后续改动把热路径
+  优化回退；不测绝对耗时，避免 CI 磁盘抖动造成 flaky。
+
+版本号统一为 **2.3**：`config.APP_VERSION` 是真源，spec / Inno Setup /
+验证脚本 / 构建回退值 / README / 架构文档 / installer 文档 / 两篇博客同步；
+图标绘制坐标与动画帧时长这类数值不是版本号，保持不变。
+
 ## 积分赚取日历
 
 `viewmodel._points_by_day()` 先把历史记录收敛成「有积分的日期」，未来 / 过去为 0 分的日期一律不进入界面：
@@ -171,11 +223,11 @@ Microsoft Rewards 要求奖励搜索由本人手动进行，不建议用它获�
 
 ## 构建
 
-`build_ubuntu.sh` / `build_windows.bat` / `build_deb.sh` / `build_macos.sh` 都使用统一的 `MSRewardsAssistant.spec`：图标、可选字体、Playwright 驱动由 spec 收集，Qt 模块交给 PyInstaller 官方 hook 按 import 图收集；`shiboken6` 动态库显式平铺到 `_internal` 根目录并由 `normalize_bundle.py` 校验。`.deb` 的版本号取自 `config.APP_VERSION`（当前 `2.2`）。构建一律使用系统 Python（不创建虚拟环境），避免 `site-packages` 混用引入 `lazy_import` 代理污染；源码运行时仍可用虚拟环境。Windows 侧构建脚本与 `tools/normalize_bundle.py` 的输出保持纯 ASCII，并对 stdout / stderr 设 `backslashreplace`：CI 以管道捕获输出（cp1252），`chcp` 不作用于管道，中文路径与消息都不会让构建中断。
+`build_ubuntu.sh` / `build_windows.bat` / `build_deb.sh` / `build_macos.sh` 都使用统一的 `MSRewardsAssistant.spec`：图标、可选字体、Playwright 驱动由 spec 收集，Qt 模块交给 PyInstaller 官方 hook 按 import 图收集；`shiboken6` 动态库显式平铺到 `_internal` 根目录并由 `normalize_bundle.py` 校验。`.deb` 的版本号取自 `config.APP_VERSION`（当前 `2.3`）。构建一律使用系统 Python（不创建虚拟环境），避免 `site-packages` 混用引入 `lazy_import` 代理污染；源码运行时仍可用虚拟环境。Windows 侧构建脚本与 `tools/normalize_bundle.py` 的输出保持纯 ASCII，并对 stdout / stderr 设 `backslashreplace`：CI 以管道捕获输出（cp1252），`chcp` 不作用于管道，中文路径与消息都不会让构建中断。
 
-Windows 安装包由 `installer/setup.iss`（Inno Setup 6/7）生成单文件 `MSRewardsAssistantSetup.exe`，版本号同为 `2.2`：向导语言按系统 UI 自动选（`LanguageDetectionMethod=uilanguage` + `ShowLanguageDialog=no`，english 列在首位作回落，自定义文案放在 `Messages.en.isl` / `Messages.zh.isl`）；`PrivilegesRequired=lowest` + `OverridesAllowed=dialog` 提供「为所有用户安装 / 仅为我安装」，`{autopf}` 让一条 `DefaultDirName` 同时适配两种模式；`[Code]` 在 `InitializeSetup` 里按 AppId 查 HKCU / HKLM 卸载项、等待旧版静默卸载完成再装（只清 `{app}`，用户数据目录不动）；完成页的中英双语「打开」复选框由 `[Run] postinstall skipifsilent` 提供。详见 [installer/README.md](../installer/README.md)。
+Windows 安装包由 `installer/setup.iss`（Inno Setup 6/7）生成单文件 `MSRewardsAssistantSetup.exe`，版本号同为 `2.3`：向导语言按系统 UI 自动选（`LanguageDetectionMethod=uilanguage` + `ShowLanguageDialog=no`，english 列在首位作回落，自定义文案放在 `Messages.en.isl` / `Messages.zh.isl`）；`PrivilegesRequired=lowest` + `OverridesAllowed=dialog` 提供「为所有用户安装 / 仅为我安装」，`{autopf}` 让一条 `DefaultDirName` 同时适配两种模式；`[Code]` 在 `InitializeSetup` 里按 AppId 查 HKCU / HKLM 卸载项、等待旧版静默卸载完成再装（只清 `{app}`，用户数据目录不动）；完成页的中英双语「打开」复选框由 `[Run] postinstall skipifsilent` 提供。详见 [installer/README.md](../installer/README.md)。
 
-macOS 由 `build_macos.sh` 产出 `dist/MSRewardsAssistant.app` 与 `macos-dist/MSRewardsAssistant_2.2_<架构>.dmg`。spec 在 `sys.platform == 'darwin'` 时用 `BUNDLE(coll, ...)` 把同一个 COLLECT 结果封成应用包：PyInstaller 6 会按代码签名规则把二进制放进 `Contents/Frameworks`、数据放进 `Contents/Resources` 并做交叉链接，同时完成 ad-hoc 签名，脚本只做 `--verify --deep --strict` 校验，不重复签名。应用图标由系统自带的 `sips` + `iconutil` 从 PNG 生成 `.icns`；DMG 用 `ditto` 保留签名与链接、`hdiutil` 生成 UDZO 压缩镜像并附 `/Applications` 链接。产物架构跟随构建机（arm64 或 x86_64），不做 universal2 合并，也不做 Developer ID 签名与公证。Info.plist 版本由 `BUNDLE(version=APP_VERSION)` 写入，与 `.deb` / Windows 同源于 `config.APP_VERSION`。
+macOS 由 `build_macos.sh` 产出 `dist/MSRewardsAssistant.app` 与 `macos-dist/MSRewardsAssistant_2.3_<架构>.dmg`。spec 在 `sys.platform == 'darwin'` 时用 `BUNDLE(coll, ...)` 把同一个 COLLECT 结果封成应用包：PyInstaller 6 会按代码签名规则把二进制放进 `Contents/Frameworks`、数据放进 `Contents/Resources` 并做交叉链接，同时完成 ad-hoc 签名，脚本只做 `--verify --deep --strict` 校验，不重复签名。应用图标由系统自带的 `sips` + `iconutil` 从 PNG 生成 `.icns`；DMG 用 `ditto` 保留签名与链接、`hdiutil` 生成 UDZO 压缩镜像并附 `/Applications` 链接。产物架构跟随构建机（arm64 或 x86_64），不做 universal2 合并，也不做 Developer ID 签名与公证。Info.plist 版本由 `BUNDLE(version=APP_VERSION)` 写入，与 `.deb` / Windows 同源于 `config.APP_VERSION`。
 
 依赖按用途分成三份清单，互不夹带：`requirements.txt` 只装运行时（`PySide6-Essentials` / `requests` / `playwright`），`requirements-build.txt` 追加 `pyinstaller`，`requirements-dev.txt` 追加 `pytest`。Qt 只用 Essentials 的核心模块，不安装 `PySide6-Addons`（QtWebEngine / Qt3D / QtCharts / QtMultimedia 均为项目不需要的扩展）。`requests` 是首选 HTTP 后端，缺失时 `HttpFetcher` 自动切到标准库 `urllib`。
 

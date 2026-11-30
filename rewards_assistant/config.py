@@ -29,7 +29,7 @@ from . import state
 
 APP_NAME = "MSRewardsAssistant"
 APP_TITLE = "积分管理助手"
-APP_VERSION = "2.2"
+APP_VERSION = "2.3"
 
 # search_panel 允许持久化的键：4 个经典表单项 + 拟人强度档位的 5 项参数。
 # round_seconds / gap_seconds 是 [min, max] 区间，随 JSON 存为 list。
@@ -141,19 +141,55 @@ def is_default_instance(ident: Optional[str] = None) -> bool:
     return (ident if ident is not None else instance_id()) == DEFAULT_INSTANCE
 
 
-def base_data_dir() -> Path:
-    """所有实例共享的根目录（默认实例本身就用它）。"""
-    override = os.environ.get("MS_REWARDS_HOME")
+@lru_cache(maxsize=8)
+def _home_str(home_env: str | None, userprofile: str | None,
+              homedrive: str | None, homepath: str | None) -> str:
+    """``Path.home()`` 内部走 ``expanduser``，在热路径上每次算一遍很贵。
+    按环境变量组合缓存，测试的 HOME 覆盖仍会自动换 key。"""
+    return str(Path.home())
+
+
+def _current_home() -> str:
+    return _home_str(os.environ.get("HOME"), os.environ.get("USERPROFILE"),
+                     os.environ.get("HOMEDRIVE"), os.environ.get("HOMEPATH"))
+
+
+@lru_cache(maxsize=16)
+def _base_root(override: str | None, home: str, platform: str,
+               localappdata: str | None) -> Path:
+    """按环境变量组合缓存根目录：进程内数据目录不变，但测试/多开切换
+    ``MS_REWARDS_HOME`` / ``HOME`` 时会自动命中不同 key，不会串值。"""
     if override:
         base = Path(override)
-    elif sys.platform == "win32":
-        base = Path(os.environ.get("LOCALAPPDATA", Path.home())) / APP_NAME
-    elif sys.platform == "darwin":
-        base = Path.home() / "Library" / "Application Support" / APP_NAME
+    elif platform == "win32":
+        base = Path(localappdata or home) / APP_NAME
+    elif platform == "darwin":
+        base = Path(home) / "Library" / "Application Support" / APP_NAME
     else:
-        base = Path.home() / ".local" / "share" / APP_NAME.lower()
+        base = Path(home) / ".local" / "share" / APP_NAME.lower()
     base.mkdir(parents=True, exist_ok=True)
     return base
+
+
+def base_data_dir() -> Path:
+    """所有实例共享的根目录（默认实例本身就用它）。"""
+    return _base_root(
+        os.environ.get("MS_REWARDS_HOME"), _current_home(), sys.platform,
+        os.environ.get("LOCALAPPDATA"))
+
+
+def clear_path_cache() -> None:
+    """目录被外部删除 / 重建后强制重新 mkdir；启动链与测试可调用。"""
+    _home_str.cache_clear()
+    _base_root.cache_clear()
+    _instance_home_cached.cache_clear()
+
+
+@lru_cache(maxsize=64)
+def _instance_home_cached(name: str, root: Path) -> Path:
+    home = root if name == DEFAULT_INSTANCE else root / "instances" / name
+    home.mkdir(parents=True, exist_ok=True)
+    return home
 
 
 def instances_root() -> Path:
@@ -167,9 +203,7 @@ def instance_home(ident: Optional[str] = None) -> Path:
     界面列目录用；不传则用当前进程实例。
     """
     name = normalize_instance_id(ident) if ident is not None else instance_id()
-    home = base_data_dir() if name == DEFAULT_INSTANCE else instances_root() / name
-    home.mkdir(parents=True, exist_ok=True)
-    return home
+    return _instance_home_cached(name, base_data_dir())
 
 
 def instance_meta_path(ident: Optional[str] = None) -> Path:
@@ -395,11 +429,7 @@ class Settings:
         if state.json_set(state.K_SETTINGS, delta):
             # 迁移完成后旧文件与原子写残留都不再需要
             legacy = _settings_path()
-            try:
-                legacy.unlink(missing_ok=True)
-                Path(str(legacy) + ".tmp").unlink(missing_ok=True)
-            except OSError:
-                pass
+            state.unlink_quiet(legacy, legacy.with_name(legacy.name + ".tmp"))
             return
         # 备选方案：状态库写不进去（磁盘满 / 只读 / 损坏后重建失败），
         # 退回原先的独立 JSON + 原子替换，内存态与界面都不受影响。

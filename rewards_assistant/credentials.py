@@ -65,14 +65,12 @@ def _relevant_domain(domain: str) -> bool:
 
 
 def data_dir() -> Path:
-    """当前实例的数据目录；多开时每个实例一份，互不共享。
+    """当前实例的数据目录；路径规则只在 :func:`config.data_dir` 定义一次。
 
-    平台默认路径、``MS_REWARDS_HOME`` 覆盖与实例隔离只在
-    ``config.instance_home()`` 里定义一次，避免多开时凭证目录与清理目录
-    指向不同位置。
+    延迟导入避免与 config 形成导入环；保留本函数是给诊断与旧调用点的别名。
     """
-    from .config import instance_home  # 延迟导入，避免与 config 形成导入环
-    return Path(instance_home())
+    from .config import data_dir as _data_dir
+    return Path(_data_dir())
 
 
 def _entropy() -> bytes:
@@ -312,10 +310,8 @@ class CookieStore:
                 pass                          # Windows 上 chmod 语义不同，忽略
             return True
         except (OSError, ValueError):
-            try:
-                self.path.with_name(self.path.name + ".tmp").unlink(missing_ok=True)
-            except OSError:
-                pass
+            from . import state
+            state.unlink_quiet(self.path.with_name(self.path.name + ".tmp"))
             return False
 
     def _read_file(self) -> Optional[bytes]:
@@ -333,11 +329,8 @@ class CookieStore:
             from . import state
             if state.kv_set(state.K_CREDENTIALS, blob):
                 # 旧独立文件已完成迁移，删掉避免同一会话存两份
-                try:
-                    self.path.unlink(missing_ok=True)
-                    self.path.with_name(self.path.name + ".tmp").unlink(missing_ok=True)
-                except OSError:
-                    pass
+                state.unlink_quiet(self.path,
+                                   self.path.with_name(self.path.name + ".tmp"))
                 return len(items)
             # 备选方案：状态库不可写时退回独立文件
             return len(items) if self._save_to_file(blob) else 0
@@ -351,10 +344,7 @@ class CookieStore:
                 blob = self._read_file()       # 旧版文件 / 写失败回退产物
                 if blob is not None:
                     state.kv_set(state.K_CREDENTIALS, blob)
-                    try:
-                        self.path.unlink(missing_ok=True)
-                    except OSError:
-                        pass
+                    state.unlink_quiet(self.path)
         else:
             blob = self._read_file()
         if blob is None:
@@ -376,17 +366,11 @@ class CookieStore:
         return live_only((x for x in items if isinstance(x, dict)), now=now)
 
     def clear(self) -> None:
+        from . import state
         if self._kv:
-            from . import state
             state.kv_delete(state.K_CREDENTIALS)
-        try:
-            self.path.unlink(missing_ok=True)
-        except OSError:
-            pass
-        try:
-            self.path.with_name(self.path.name + ".tmp").unlink(missing_ok=True)
-        except OSError:
-            pass
+        state.unlink_quiet(self.path,
+                           self.path.with_name(self.path.name + ".tmp"))
 
     def migrate_legacy(self) -> bool:
         """遗留明文 ``cookies.txt`` 一次性迁移为加密凭证，成功后删除明文。

@@ -64,11 +64,15 @@ def debug_file() -> Path:
     return Path(data_dir()) / "debug.log"
 
 
-def _connect() -> sqlite3.Connection:
-    conn = sqlite3.connect(str(db_file()), timeout=15,
+_kv_ready: set[str] = set()          # 已确认 kv 表存在的 db 路径
+
+
+def _connect(path: Path) -> sqlite3.Connection:
+    conn = sqlite3.connect(str(path), timeout=15,
                            check_same_thread=False)
     conn.execute(f"PRAGMA busy_timeout={_BUSY_TIMEOUT_MS}")
-    conn.execute("PRAGMA journal_mode=DELETE")
+    # DELETE 是 SQLite 默认 journal 模式；只在 ensure() 里显式设一次以校正
+    # 老版本留下的 WAL。每次连接都执行这个 PRAGMA 会额外触发一次写判断。
     return conn
 
 
@@ -78,9 +82,10 @@ def _session():
 
     kv 读写在同步 / 界面线程里很频繁，不 close 会慢慢累积文件描述符。
     """
-    conn = _connect()
+    path = db_file()
+    conn = _connect(path)
     try:
-        yield conn
+        yield conn, path
         conn.commit()
     except BaseException:
         try:
@@ -92,6 +97,21 @@ def _session():
         try:
             conn.close()
         except sqlite3.Error:
+            pass
+
+
+def unlink_quiet(*paths) -> None:
+    """删除若干文件，不存在 / 权限不足都静默跳过；``None`` 自动忽略。
+
+    原先 config / credentials / sync_state 各自写了一遍
+    ``try: p.unlink(missing_ok=True); except OSError: pass``，这里收成一处。
+    """
+    for item in paths:
+        if item is None:
+            continue
+        try:
+            Path(item).unlink(missing_ok=True)
+        except OSError:
             pass
 
 
@@ -121,20 +141,25 @@ def last_event() -> str:
 
 # ---------------------------------------------------------------- 完整性 / 恢复
 
-def _create_schema(conn: sqlite3.Connection) -> None:
-    """只在表缺失时执行 DDL：``kv_get`` 每次读都跑一遍 CREATE 会白拿写锁，
-    在 ``Store.tx()`` 长事务期间可能白等 5 秒。"""
+def _create_schema(conn: sqlite3.Connection, path: Path) -> None:
+    """只在表缺失时执行 DDL。kv 表建好后记在进程内，后续每次读写不再查
+    ``sqlite_master``（这也是热路径上一次无谓的查询 + 潜在写锁）。"""
+    key = str(path)
+    if key in _kv_ready:
+        return
     exists = conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='kv'"
     ).fetchone()
     if not exists:
         conn.execute(KV_SCHEMA)
+    _kv_ready.add(key)
 
 
 def _recover_corrupt(exc: BaseException) -> None:
     """库损坏：按用户要求删除损坏文件后重建；可用环境变量留一份便于排查。"""
     global _degraded_reason, _last_event
     p = db_file()
+    _kv_ready.discard(str(p))          # 库已重建，旧的「表已存在」结论作废
     _note(f"状态库完整性检查失败，删除并重建：{type(exc).__name__}: {exc}")
     try:
         if os.environ.get("MS_REWARDS_KEEP_CORRUPT", "").strip() in ("1", "true", "yes"):
@@ -148,13 +173,10 @@ def _recover_corrupt(exc: BaseException) -> None:
         except OSError:
             pass
     # 顺手清掉可能跟着损坏库残留的 journal
+    unlink_quiet(Path(str(p) + "-journal"))
     try:
-        Path(str(p) + "-journal").unlink(missing_ok=True)
-    except OSError:
-        pass
-    try:
-        with _session() as conn:
-            _create_schema(conn)
+        with _session() as (conn, path):
+            _create_schema(conn, path)
     except (sqlite3.Error, OSError) as err:
         # 连重建都失败（只读目录等）：彻底转内存降级，不再尝试写盘
         _degraded_reason = f"rebuild-failed: {type(err).__name__}"
@@ -170,12 +192,15 @@ def ensure() -> str:
     """启动时调用一次：确保文件与 kv 表存在，返回 ok / rebuilt / unavailable。"""
     global _last_event
     try:
-        db_file().parent.mkdir(parents=True, exist_ok=True)
-        with _session() as conn:
+        with _session() as (conn, path):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            # 老版本可能把库留在 WAL 模式：这里一次性校正，空闲时不再有
+            # -wal / -shm 常驻文件。后续短连接不必重复执行该 PRAGMA。
+            conn.execute("PRAGMA journal_mode=DELETE")
             result = conn.execute("PRAGMA quick_check").fetchone()
             if not result or str(result[0]).lower() != "ok":
                 raise sqlite3.DatabaseError(str(result[0] if result else "no result"))
-            _create_schema(conn)
+            _create_schema(conn, path)
     except (sqlite3.Error, OSError) as exc:
         _recover_corrupt(exc)
         return _last_event
@@ -188,8 +213,8 @@ def ensure() -> str:
 def kv_get(key: str) -> Optional[bytes]:
     """读一个值；库坏了自动重建并返回 None（调用方回默认）。"""
     try:
-        with _session() as conn:
-            _create_schema(conn)
+        with _session() as (conn, path):
+            _create_schema(conn, path)
             row = conn.execute("SELECT value FROM kv WHERE key=?", (key,)).fetchone()
         if row is None:
             return None
@@ -203,8 +228,8 @@ def kv_set(key: str, value: bytes) -> bool:
     """写一个值。失败返回 False 并标记降级，调用方决定回退方案。"""
     global _degraded_reason
     try:
-        with _session() as conn:
-            _create_schema(conn)
+        with _session() as (conn, path):
+            _create_schema(conn, path)
             conn.execute(
                 "INSERT INTO kv(key, value, updated_at) VALUES(?,?,?) "
                 "ON CONFLICT(key) DO UPDATE SET value=excluded.value, "
@@ -220,8 +245,8 @@ def kv_set(key: str, value: bytes) -> bool:
 
 def kv_delete(key: str) -> bool:
     try:
-        with _session() as conn:
-            _create_schema(conn)
+        with _session() as (conn, path):
+            _create_schema(conn, path)
             conn.execute("DELETE FROM kv WHERE key=?", (key,))
         return True
     except (sqlite3.Error, OSError):
@@ -230,8 +255,8 @@ def kv_delete(key: str) -> bool:
 
 def kv_keys() -> list[str]:
     try:
-        with _session() as conn:
-            _create_schema(conn)
+        with _session() as (conn, path):
+            _create_schema(conn, path)
             return [str(r[0]) for r in conn.execute("SELECT key FROM kv")]
     except (sqlite3.Error, OSError):
         return []
