@@ -26,13 +26,16 @@ def _isolated_home(tmp_path, monkeypatch):
 
 # ---------------------------------------------------------------- id 规范
 
-def test_default_instance_keeps_legacy_paths_and_ipc_key():
+def test_every_account_including_default_is_fully_isolated():
+    """所有账号（含 default）一律 instances/<id>/，根目录只放指针。"""
     assert config.instance_id() == "default"
     assert config.is_default_instance()
-    assert config.data_dir() == config.base_data_dir()
-    assert config.db_path() == config.base_data_dir() / "rewards.db"
-    assert config.profile_dir() == config.base_data_dir() / "browser_profile"
-    assert config._settings_path() == config.base_data_dir() / "settings.json"
+    home = config.base_data_dir() / "default"
+    assert config.data_dir() == home
+    assert config.db_path() == home / "rewards.db"
+    assert config.profile_dir() == home / "browser_profile"
+    assert config._settings_path() == home / "settings.json"
+    assert home != config.instance_home("acct-2")
     assert config.single_instance_key() == "MSRewardsAssistant_SingleInstance_v1"
     assert config.window_title() == config.APP_TITLE
     assert config.win_app_id() == "Independent.RewardsActivityCompanion"
@@ -50,7 +53,7 @@ def test_normalize_instance_id(raw, want):
 
 def test_all_data_paths_are_per_instance(monkeypatch):
     monkeypatch.setenv(config.ENV_INSTANCE, "acct-2")
-    home = config.base_data_dir() / "instances" / "acct-2"
+    home = config.base_data_dir() / "acct-2"
     assert config.data_dir() == home
     # 逻辑路径仍按实例隔离；常态下真正落盘的只有 rewards.db + debug.log。
     for fn, name in ((config.db_path, "rewards.db"),
@@ -73,8 +76,8 @@ def test_two_instances_never_share_a_path():
     a = config.instance_home("acct-2")
     b = config.instance_home("acct-3")
     assert a != b and a != config.instance_home("default")
-    assert "instances/acct-2" in str(a).replace("\\", "/")
-    assert "instances/acct-3" in str(b).replace("\\", "/")
+    assert a.parent == config.base_data_dir(), "根目录下直接是账号目录"
+    assert b.parent == config.base_data_dir()
 
 
 # ---------------------------------------------------------------- 凭证隔离
@@ -118,7 +121,8 @@ def test_each_instance_has_its_own_settings_and_db(monkeypatch):
     s2.set("chart_days", 60)
     d2 = Store()
     assert d1.path != d2.path
-    assert "instances/acct-2" in str(d2.path).replace("\\", "/")
+    from pathlib import Path
+    assert Path(d2.path).parent.parent == config.base_data_dir()
     monkeypatch.setenv(config.ENV_INSTANCE, "default")
     assert config.Settings().get("chart_days") == 7
 
@@ -126,6 +130,9 @@ def test_each_instance_has_its_own_settings_and_db(monkeypatch):
 # ---------------------------------------------------------------- 环境管理
 
 def test_create_and_list_instances():
+    # 空目录不凭空造账号；启动器 / 入口会补建 default 的 meta
+    assert [e["id"] for e in instances.list_instances()] == []
+    instances.ensure_current_meta()
     assert [e["id"] for e in instances.list_instances()] == ["default"]
     e1 = instances.create_instance("工作账号", "zh")
     e2 = instances.create_instance("Work account", "en")
@@ -157,7 +164,8 @@ def test_launch_instance_uses_detached_process(monkeypatch):
 
     monkeypatch.setattr(instances.subprocess, "Popen", fake_popen)
     assert instances.launch_instance("acct-2") is True
-    assert calls["cmd"][-2:] == ["--instance", "acct-2"]
+    assert calls["cmd"][calls["cmd"].index("--instance"):
+                        calls["cmd"].index("--instance") + 2] == ["--instance", "acct-2"]
     assert calls["kw"]["stdin"] is instances.subprocess.DEVNULL
     assert (calls["kw"].get("start_new_session") or
             calls["kw"].get("creationflags")), "必须脱离当前进程"
@@ -172,7 +180,7 @@ def test_launch_instance_uses_detached_process(monkeypatch):
 def test_create_and_launch_creates_meta_before_spawn(monkeypatch):
     seen = []
     monkeypatch.setattr(instances, "launch_instance",
-                        lambda ident: seen.append(ident) or True)
+                        lambda ident, **kw: seen.append(ident) or True)
     entry = instances.create_and_launch("zh")
     assert entry["launched"] is True and seen == [entry["id"]]
     assert (entry["home"] / config.INSTANCE_META).exists()
@@ -261,7 +269,8 @@ def test_linux_new_instance_gets_private_xdg_cache():
     """Linux 并发冷启动：两个实例不能抢同一个 fontconfig 缓存目录。"""
     src = (ROOT / "rewards_assistant" / "__main__.py").read_text("utf-8")
     assert "XDG_CACHE_HOME" in src and "instance_home() / \"cache\"" in src
-    assert "is_default_instance()" in src
+    # 所有账号都拿独立缓存，不再只对「非默认实例」生效
+    assert "is_default_instance()" not in src
 
 
 def test_readme_documents_multi_instance():

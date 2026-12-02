@@ -33,7 +33,7 @@ from typing import Any, List, Optional, Tuple
 from PySide6.QtCore import QEvent, QSize, QThread, QTimer, Qt, Signal
 from PySide6.QtGui import QAction, QColor, QFontMetrics, QIcon, QPalette
 from PySide6.QtWidgets import (
-    QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
+    QCheckBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
     QLineEdit, QMessageBox, QPushButton, QScrollArea, QStackedWidget,
     QVBoxLayout, QWidget,
 )
@@ -702,21 +702,23 @@ class SettingsPage(QWidget):
         self.refresh_instances()
 
     def refresh_instances(self) -> None:
-        """列出所有独立环境：名称旁放删除键，右侧放打开 / 设为默认。
+        """列出所有独立账号：名称旁放删除键，右侧放打开 / 设为默认。
 
-        删除键只对「当前窗口正在使用、且不是内置根目录、也不是默认环境」的
-        那一行显示；默认环境与内置 default 永远没有删除键。
+        每个账号都独占 ``<数据根>/<id>/``，包括默认账号；因此**当前窗口
+        正在使用的账号一律可删**，不再有「内置根目录不可删」的特权。
         """
         _clear_layout(self.env_rows)
         lang = self.app.lang
         for entry in instances.list_instances():
+            outer = QVBoxLayout()
+            outer.setSpacing(2)
             row = QHBoxLayout()
             row.setSpacing(4)
-            name = (tr(lang, "instance_default") if entry["is_builtin_default"]
-                    else str(entry["label"]))
+            # 所有账号地位相同：名称统一取 instance.json 的 label，
+            # 不再对 default 做「内置 / 不可删」的特判。
+            name = str(entry["label"])
             marks = []
-            # 内置 default 本身就叫「默认环境」，不必再叠一个「默认」徽章。
-            if entry["is_preferred_default"] and not entry["is_builtin_default"]:
+            if entry["is_preferred_default"]:
                 marks.append(tr(lang, "instance_preferred"))
             if entry["current"]:
                 marks.append(tr(lang, "instance_current"))
@@ -758,7 +760,19 @@ class SettingsPage(QWidget):
                     add_btn(tr(lang, "instance_set_default"), 70,
                             lambda _c=False, i=ident:
                             self.app.set_default_instance(i))
-            self.env_rows.addLayout(row)
+            outer.addLayout(row)
+            # 每个账号单独配「自动登录」；放在名称那一行的下方，不与
+            # 删除 / 打开 / 设默认抢 392px 窄窗口的横向空间。
+            auto_row = QHBoxLayout()
+            auto_row.setSpacing(4)
+            chk = QCheckBox(tr(lang, "instance_auto_login"))
+            chk.setChecked(bool(entry["auto_login"]))
+            chk.toggled.connect(
+                lambda checked, i=ident: self.app.set_instance_auto_login(i, checked))
+            auto_row.addWidget(chk)
+            auto_row.addStretch(1)
+            outer.addLayout(auto_row)
+            self.env_rows.addLayout(outer)
 
     def current_search_rounds(self) -> int:
         """「目前搜索 M 轮」：与 SearchRunner.for_pending() 完全同源。
@@ -1371,8 +1385,17 @@ class ModernMainWindow(QWidget):
         self.home.set_detail(detail)
         self.log(detail)
 
+    def set_instance_auto_login(self, ident: str, enabled: bool) -> None:
+        """按账号单独勾选 / 取消「自动登录」，只写它自己的 instance.json。"""
+        try:
+            instances.set_auto_login(ident, bool(enabled))
+        except (OSError, ValueError) as exc:
+            self.set_status_message(f"自动登录设置失败：{exc}")
+            return
+        self.home.set_detail(tr(self.lang, "instance_auto_login_done"))
+
     def set_default_instance(self, ident: str) -> None:
-        """把某个环境设为启动默认；只写根目录指针，不动任何环境数据。"""
+        """把某个账号设为启动默认；标记只写各账号自己的 instance.json。"""
         try:
             entry = instances.set_default_instance(ident)
         except (ValueError, OSError) as exc:

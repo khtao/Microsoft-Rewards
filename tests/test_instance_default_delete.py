@@ -1,13 +1,13 @@
 # -*- coding: utf-8 -*-
-"""启动默认环境指针、当前环境删除保护与浏览器启动链路的契约。
+"""全独立账号布局：默认标记、默认账号可删、浏览器启动链路契约。
 
-环境管理全部是本地文件操作，可在离线沙盒里完整验证；界面部分用源码级
-静态契约锁定「删除键在名称旁边」「两道确认」「默认环境不可删」。
+数据根目录下**直接**是若干账号目录，没有 ``instances/`` 中间层，也没有
+``default_instance.json`` 共享指针——「启动默认账号」的标记写在各账号自己
+的 ``instance.json`` 里。默认账号与其它账号地位相同，同样可以整体删除。
 """
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -23,54 +23,64 @@ ROOT = Path(__file__).resolve().parents[1]
 def _isolated_home(tmp_path, monkeypatch):
     monkeypatch.setenv("MS_REWARDS_HOME", str(tmp_path / "data"))
     monkeypatch.setenv(config.ENV_INSTANCE, "default")
+    config.clear_path_cache()
     config._preferred_default_for.cache_clear()
+    instances.ensure_current_meta()
     yield
     config._preferred_default_for.cache_clear()
 
 
-def _make(monkeypatch, label="工作账号", ident=None):
+def _make(monkeypatch=None, label="工作账号", ident=None):
     entry = instances.create_instance(label, "zh")
     if ident is not None:
         assert entry["id"] == ident, entry["id"]
     return entry
 
 
-# ---------------------------------------------------------------- 默认指针
+def _meta(ident: str) -> dict:
+    return json.loads((config.instance_home(ident) / config.INSTANCE_META)
+                      .read_text("utf-8"))
 
-def test_pointer_defaults_to_builtin():
+
+# ---------------------------------------------------------------- 默认标记
+
+def test_default_flag_lives_in_account_meta_not_root():
     assert config.preferred_default_id() == config.DEFAULT_INSTANCE
-    assert config.default_instance_pointer_path().name == "default_instance.json"
-    assert config.default_instance_pointer_path().parent == config.base_data_dir()
+    root = config.base_data_dir()
+    assert not (root / "default_instance.json").exists()
+    assert not (root / "instances").exists()
+    # 根目录下只有账号目录本身
+    assert all(p.is_dir() for p in root.iterdir())
+    assert _meta("default")["id"] == "default"
 
 
-def test_set_preferred_default_writes_pointer_and_reorders():
+def test_set_default_writes_is_default_into_that_account_only():
     _make(None, "工作账号", "acct-2")
     assert instances.set_default_instance("acct-2")["id"] == "acct-2"
-    pointer = config.default_instance_pointer_path()
-    assert json.loads(pointer.read_text(encoding="utf-8")) == {"id": "acct-2"}
     assert config.preferred_default_id() == "acct-2"
-    assert config.is_preferred_default("acct-2") is True
+    assert _meta("acct-2").get(config.DEFAULT_META_FLAG) is True
+    assert config.DEFAULT_META_FLAG not in _meta("default")
+    assert not (config.base_data_dir() / "default_instance.json").exists()
 
     entries = instances.list_instances()
-    assert entries[0]["id"] == "acct-2", "启动默认环境排第一"
+    assert entries[0]["id"] == "acct-2", "启动默认账号排第一"
     acct = next(e for e in entries if e["id"] == "acct-2")
     builtin = next(e for e in entries if e["id"] == "default")
     assert acct["is_preferred_default"] is True and acct["can_set_default"] is False
     assert builtin["is_builtin_default"] is True
     assert builtin["can_set_default"] is True
-    assert builtin["can_delete"] is False
+    assert builtin["can_delete"] is True
 
 
-def test_invalid_or_stale_pointer_falls_back(tmp_path):
-    pointer = config.default_instance_pointer_path()
-    pointer.write_text('{"id": "ghost"}', encoding="utf-8")
+def test_legacy_pointer_file_is_ignored_and_removed_by_migration():
+    from rewards_assistant import bootstrap
+    root = config.base_data_dir()
+    (root / "default_instance.json").write_text(
+        '{"id": "ghost"}', encoding="utf-8")
     config._preferred_default_for.cache_clear()
     assert config.preferred_default_id() == "default"
-
-    pointer.write_text("not json", encoding="utf-8")
-    config._preferred_default_for.cache_clear()
-    assert config.preferred_default_id() == "default"
-
+    assert bootstrap.migrate_layout() in ("already", "migrated", "none")
+    assert not (root / "default_instance.json").exists()
     with pytest.raises(ValueError):
         config.set_preferred_default("ghost")
 
@@ -81,11 +91,10 @@ def test_pointer_only_applies_without_explicit_instance(monkeypatch):
     monkeypatch.delenv(config.ENV_INSTANCE, raising=False)
     assert config.instance_id() == "acct-2"
     monkeypatch.setenv(config.ENV_INSTANCE, "default")
-    assert config.instance_id() == "default", "显式 --instance 优先于指针"
+    assert config.instance_id() == "default", "显式 --instance 优先于默认标记"
 
 
 def test_set_default_does_not_move_current_process(monkeypatch):
-    """运行中改指针只影响下次启动，不改当前进程的数据目录 / IPC key。"""
     _make(monkeypatch, "工作账号", "acct-2")
     before = (config.data_dir(), config.single_instance_key())
     instances.set_default_instance("acct-2")
@@ -93,12 +102,7 @@ def test_set_default_does_not_move_current_process(monkeypatch):
     assert config.instance_id() == "default"
 
 
-# ---------------------------------------------------------------- 删除保护
-
-def test_delete_rejects_builtin_default():
-    with pytest.raises(ValueError, match="内置默认环境"):
-        instances.delete_instance("default")
-
+# ---------------------------------------------------------------- 删除
 
 def test_delete_rejects_non_current(monkeypatch):
     _make(monkeypatch, "工作账号", "acct-2")
@@ -106,36 +110,62 @@ def test_delete_rejects_non_current(monkeypatch):
         instances.delete_instance("acct-2")
 
 
-def test_delete_rejects_preferred_default(monkeypatch):
+def test_delete_allows_builtin_default(monkeypatch):
+    """默认账号不再是「不可删的根目录」，删除只清它自己的目录。"""
     _make(monkeypatch, "工作账号", "acct-2")
+    home = config.instance_home("default")
+    (home / "marker.txt").write_text("default-data", encoding="utf-8")
+    monkeypatch.setattr(autostart, "is_enabled", lambda: False)
+    out = instances.delete_instance("default")
+    assert out["deleted"] is True and out["id"] == "default"
+    assert not home.exists()
+    assert (config.base_data_dir() / "acct-2").is_dir()
+    assert not (config.base_data_dir() / "default_instance.json").exists()
+    assert config.preferred_default_id() != "default"
+
+
+def test_delete_allows_preferred_default_and_repoints(monkeypatch):
+    _make(monkeypatch, "工作账号", "acct-2")
+    _make(monkeypatch, "私人账号", "acct-3")
     instances.set_default_instance("acct-2")
     monkeypatch.setenv(config.ENV_INSTANCE, "acct-2")
-    with pytest.raises(ValueError, match="默认环境不能删除"):
-        instances.delete_instance("acct-2")
+    monkeypatch.setattr(autostart, "is_enabled", lambda: False)
+    assert instances.delete_instance("acct-2")["deleted"] is True
+    assert config.preferred_default_id() in {"default", "acct-3"}
+    assert config.preferred_default_id() != "acct-2"
+    assert config.DEFAULT_META_FLAG in _meta(config.preferred_default_id()) \
+        or config.preferred_default_id() == "default"
 
 
 def test_delete_current_removes_only_its_own_directory(monkeypatch):
     _make(monkeypatch, "工作账号", "acct-2")
     _make(monkeypatch, "私人账号", "acct-3")
     root = config.base_data_dir()
-    acct2 = root / "instances" / "acct-2"
-    acct3 = root / "instances" / "acct-3"
-    (acct2 / "settings.json").write_text("{}", encoding="utf-8")
-    (acct2 / "session_cookies.bin").write_bytes(b"secret")
-    (acct3 / "settings.json").write_text("{}", encoding="utf-8")
-    pointer = config.default_instance_pointer_path()
-    pointer.write_text('{"id": "acct-3"}', encoding="utf-8")
-    config._preferred_default_for.cache_clear()
+    acct2, acct3 = root / "acct-2", root / "acct-3"
+    (acct2 / "marker.txt").write_text("a", encoding="utf-8")
+    (acct3 / "marker.txt").write_text("b", encoding="utf-8")
+    instances.set_default_instance("acct-3")
 
     monkeypatch.setenv(config.ENV_INSTANCE, "acct-2")
     monkeypatch.setattr(autostart, "is_enabled", lambda: False)
     out = instances.delete_instance("acct-2")
     assert out["deleted"] is True and out["id"] == "acct-2"
-    assert not acct2.exists(), "当前环境目录必须真的删掉"
-    assert acct3.exists() and (acct3 / "settings.json").exists()
-    assert root.exists() and pointer.exists(), "根目录与其它环境不受影响"
-    assert "acct-2" not in [e["id"] for e in instances.list_instances()]
+    assert not acct2.exists()
+    assert acct3.exists() and (acct3 / "marker.txt").exists()
+    assert (root / "default").is_dir(), "默认账号目录不受影响"
     assert config.preferred_default_id() == "acct-3"
+    assert "acct-2" not in [e["id"] for e in instances.list_instances()]
+
+
+def test_deleting_last_account_leaves_no_shared_files(monkeypatch):
+    monkeypatch.setattr(autostart, "is_enabled", lambda: False)
+    instances.delete_instance("default")
+    root = config.base_data_dir()
+    assert not (root / "default_instance.json").exists()
+    assert not (root / "instances").exists()
+    assert not any(p.is_file() for p in root.iterdir()), \
+        "根目录不该残留任何共享状态文件"
+    assert instances.list_instances() == []
 
 
 def test_delete_clears_autostart_when_enabled(monkeypatch):
@@ -186,13 +216,13 @@ def test_settings_page_puts_delete_next_to_the_name():
                    "tr(lang, \"instance_set_default\")",
                    "app.delete_instance(i)", "app.set_default_instance(i)"):
         assert needle in win, needle
-    # 删除按钮紧跟名称标签，位于同一行布局里
     start = win.index("    def refresh_instances(")
     end = win.index("    def current_search_rounds(", start)
     body = win[start:end]
     assert body.index("row.addWidget(label, 1)") < body.index(
         'tr(lang, "instance_delete")')
     assert "instance_open" in body and "instance_preferred" in body
+    assert "is_builtin_default" not in body
 
 
 def test_delete_instance_has_two_confirmations_and_exits():
@@ -203,34 +233,35 @@ def test_delete_instance_has_two_confirmations_and_exits():
                     start)
     method = win[start:end]
     assert method.count("QMessageBox.question(") == 2
-    assert method.count("QMessageBox.StandardButton.No") >= 2  # 两道确认均默认「否」
+    assert method.count("QMessageBox.StandardButton.No") >= 2
     assert "instances.delete_instance(ident)" in method
     assert "self.store.close_thread_connection()" in method
     assert "self.controller.quit" in method
-    assert "refresh_instances()" not in method, \
-        "删除后刷新列表会把目录重新 mkdir 出来"
+    assert "refresh_instances()" not in method
     assert "QMessageBox.StandardButton.Yes" in method
 
 
-def test_entrypoint_pins_instance_id_before_data_layer():
+def test_entrypoint_uses_launcher_and_pins_instance_before_data_layer():
     src = (ROOT / "rewards_assistant" / "__main__.py").read_text("utf-8")
-    assert "preferred_default_id" in src
-    assert "set_instance_id(instance if instance is not None else preferred_default_id())" in src
-    assert "is_default_instance()" in src and "XDG_CACHE_HOME" in src
+    assert "bootstrap.plan(None)" in src and "bootstrap.migrate_layout()" in src
+    assert "set_instance_id(instance)" in src
+    assert "GATE_ENV" in src and "--auto-login" in src and "--picker" in src
+    assert "XDG_CACHE_HOME" in src
+    assert "if instance is None:" in src
+    assert "if picker:" in src
 
 
 def test_i18n_covers_instance_actions():
     keys = ("account_delete_short", "instance_preferred", "instance_set_default", "instance_delete",
             "instance_set_default_done", "instance_delete_title",
             "instance_delete_q1", "instance_delete_q2", "instance_deleted",
-            "instance_busy")
+            "instance_busy", "instance_auto_login", "instance_auto_login_done")
     for key in keys:
         assert vm.tr("zh", key) and vm.tr("zh", key) != key
         assert vm.tr("en", key) and vm.tr("en", key) != key
 
 
 def test_automation_launcher_cleans_up_on_launch_failure(monkeypatch, tmp_path):
-    """启动失败时由统一的启动函数自己清理 profile。"""
     snap = tmp_path / "profile"
     cleaned = []
     monkeypatch.setattr(browser, "playwright_cookies",

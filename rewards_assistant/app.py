@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import os
 import sys
 import threading
 from datetime import datetime, timedelta
@@ -19,7 +20,9 @@ if TYPE_CHECKING:
 
 from PySide6.QtCore import QObject, QTimer, Qt, Signal
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
-from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
+from PySide6.QtWidgets import (
+    QApplication, QDialog, QMenu, QMessageBox, QSystemTrayIcon,
+)
 
 from . import autostart, debug_log, sync_state
 from .activity_worker import ActivityWorker
@@ -71,6 +74,10 @@ class Application(QObject):
         super().__init__()
         self.argv = argv
         self.start_minimized = "--minimized" in argv
+        # 启动门由 __main__ 固定：auto=自动登录账号直接进主界面；
+        # login=先显示 QQ 风格账号选择页。未经过入口（测试 / 直接构造）
+        # 默认 auto，绝不弹出选择页。
+        self.login_gate = os.environ.get("MS_REWARDS_LOGIN_GATE", "auto")
         self.settings = Settings()
         self.store = Store()
         self._sleep_day = str(self.settings.get("sleep_until_day", "") or "")
@@ -141,6 +148,16 @@ class Application(QObject):
         self._log(f"当前环境：{instance_label()}（{ident}）· "
                   f"IPC {single_instance_key()}")
         self.notifier = Notifier(logger=self._log)
+        # 账号存在即可进入主界面；选择页只负责「选哪个账号 / 新建账号」，
+        # 不做同步、不把同步成功当作放行条件。
+        if self.login_gate == "login" and not self._account_gate():
+            return 0
+        # 主界面真正开始运行才登记；启动器再点图标时靠它判断要不要显示登录页。
+        from . import instances as _instances
+        try:
+            _instances.mark_running()
+        except OSError:
+            pass
         self._build_scheduler()
         if self._sleep_day == datetime.now().date().isoformat():
             # 真正释放 QWidget / Qt 图表；保留一个极轻量的 QTimer 和单实例 IPC。
@@ -168,6 +185,29 @@ class Application(QObject):
         if self.settings.get("sleep_when_all_done", False) and self._all_done():
             QTimer.singleShot(0, self.sleep_today)
         return app.exec()
+
+    def _account_gate(self) -> bool:
+        """QQ 风格账号选择页：选中即进主界面，选别的账号则另起独立进程。
+
+        * 选中当前账号 → 本进程继续走正常启动（不触发任何同步）；
+        * 选中其它账号 / 新建账号 → 为它启动 ``--auto-login`` 进程，本登录
+          页进程直接退出，避免一个进程绑定两个账号；
+        * 关闭 / 取消 → 退出，不显示主界面。
+        """
+        from . import instances
+        from .config import instance_id
+        from .ui.account_picker import AccountPickerDialog
+
+        dlg = AccountPickerDialog(current_id=instance_id())
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return False
+        ident, _auto = dlg.choice()
+        if not ident:
+            return False
+        if ident != instance_id():
+            instances.launch_instance(ident, gate="auto")
+            return False
+        return True
 
     def _ensure_window(self) -> None:
         if self.window is not None:
@@ -1210,6 +1250,12 @@ class Application(QObject):
         t = getattr(self, "_claim_thread", None)
         if t is not None and t.is_alive():
             t.join(timeout=1.0)
+        # 清掉本账号的运行标记：下次点应用图标才会按「无账号运行」处理。
+        try:
+            from . import instances as _instances
+            _instances.clear_running()
+        except Exception:
+            pass
         app = self.app or QApplication.instance()
         if app is not None:
             app.quit()

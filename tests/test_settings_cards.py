@@ -44,27 +44,43 @@ def test_hint_small_text_removed_and_buttons_unified():
 
 
 def test_delete_account_button_only_on_current_environment_row(monkeypatch, tmp_path):
-    from PySide6.QtWidgets import QApplication, QPushButton, QLabel
+    from PySide6.QtWidgets import QApplication, QPushButton, QLabel, QCheckBox
 
     monkeypatch.setenv("MS_REWARDS_HOME", str(tmp_path / "data"))
     monkeypatch.setenv("MS_REWARDS_INSTANCE", "default")
     from rewards_assistant import instances
     from rewards_assistant.config import _preferred_default_for
     _preferred_default_for.cache_clear()
+    instances.ensure_current_meta()   # 全独立布局下 default 也要有 meta
     instances.create_instance("khtao", "zh")
+
+    def widgets_of(layout):
+        out = []
+        for i in range(layout.count()):
+            item = layout.itemAt(i)
+            w = item.widget()
+            if w is not None:
+                out.append(w)
+            elif item.layout() is not None:
+                out.extend(widgets_of(item.layout()))
+        return out
 
     app = QApplication.instance() or QApplication([])
     w = ModernMainWindow(settings=Settings())
     p = w.settings_page
-    layouts = [p.env_rows.itemAt(i) for i in range(p.env_rows.count())]
+    # 每个账号一个外层布局：名称/按钮行 + 独立的「自动登录」复选框行
+    layouts = [p.env_rows.itemAt(i).layout()
+               for i in range(p.env_rows.count())]
     assert len(layouts) == 2
     for lay in layouts:
-        items = [lay.itemAt(j).widget() for j in range(lay.count())]
+        items = widgets_of(lay)
         texts = [x.text() for x in items if isinstance(x, QPushButton)]
         labels = [x.text() for x in items if isinstance(x, QLabel)]
+        checks = [x.text() for x in items if isinstance(x, QCheckBox)]
+        assert "自动登录" in checks, "每个账号都要能单独勾选自动登录"
         if any("当前" in x for x in labels):
             assert "删除账号" in texts, texts
-            assert "删除环境" not in texts, "内置默认环境不可删"
+            assert "删除环境" in texts, "默认账号与其它账号一样可删"
         else:
             assert "删除账号" not in texts and "删除环境" not in texts, texts
         # 名称只显示可读名称，不带括号里的实例 id。

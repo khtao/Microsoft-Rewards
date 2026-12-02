@@ -252,8 +252,8 @@ def test_claim_profile_and_credentials_are_instance_scoped(tmp_path, monkeypatch
     work_store = CookieStore()
     work_profile = browser.new_automation_profile_dir(
         prefix=claim.CLAIM_PROFILE_DIRNAME)
-    assert "instances/work-account" in str(work_store.path)
-    assert "instances/work-account" in str(work_profile)
+    assert "/work-account/" in str(work_store.path).replace("\\", "/")
+    assert "/work-account/" in str(work_profile).replace("\\", "/")
     assert work_profile.name.startswith(claim.CLAIM_PROFILE_DIRNAME + "_")
 
     monkeypatch.setenv(ENV_INSTANCE, "personal")
@@ -262,7 +262,7 @@ def test_claim_profile_and_credentials_are_instance_scoped(tmp_path, monkeypatch
         prefix=claim.CLAIM_PROFILE_DIRNAME)
     assert other_store.path != work_store.path
     assert other_profile != work_profile
-    assert "instances/personal" in str(other_profile)
+    assert "/personal/" in str(other_profile).replace("\\", "/")
 
 
 def test_claim_prune_does_not_touch_automation_profiles(tmp_path, monkeypatch):
@@ -304,7 +304,7 @@ def test_verify_passes_current_instance_store_to_http_fetcher(monkeypatch,
     store = FakeStore(path=CookieStore().path)
     claim.verify_claim_session(store)
     assert FakeFetcher.seen_store is store
-    assert "instances/work" in str(store.path)
+    assert "/work/" in str(store.path).replace("\\", "/")
     assert "work" in claim.instance_tag()
 
 

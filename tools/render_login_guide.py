@@ -7,7 +7,9 @@
 
 * ``login_flow.gif``        —— 5 帧循环演示（真正的 GIF 动图，可放进文档）
 * ``login_flow.png``        —— 动图首帧静态海报
-* ``login_dialog.png``      —— 美化后的登录对话框（浅色）
+* ``account_picker.png``    —— QQ 风格账号选择页（上方复用同一套动画）
+* ``account_picker_dark.png`` —— 深色主题下的账号选择页
+* ``login_dialog.png``      —— 浏览器会话登录对话框（浅色）
 * ``login_dialog_dark.png`` —— 深色主题下的同一对话框
 
 界面里播放的是同一套 ``paint_guide()`` 绘制的 Qt 实时动画（不依赖 GIF
@@ -97,10 +99,35 @@ def export_dialog(app: QApplication, scheme: str,
     sync_state.clear()
 
 
+def export_picker(app: QApplication, scheme: str) -> None:
+    """QQ 风格账号选择页：上方是同一套 5 帧动画的实时 Qt 绘制。"""
+    from rewards_assistant import config, instances
+    from rewards_assistant.ui.account_picker import AccountPickerDialog
+
+    config.clear_path_cache()
+    instances.ensure_current_meta()
+    if not any(str(e["id"]) != "default" for e in instances.list_instances()):
+        instances.create_instance("小毛桃", "zh")
+    theme.set_scheme(scheme)
+    dlg = AccountPickerDialog(current_id="default")
+    dlg.guide.freeze(1, 0.45)
+    dlg.show()
+    app.processEvents()
+    name = ("account_picker_dark.png" if scheme == "dark"
+            else "account_picker.png")
+    path = OUT / name
+    dlg.grab().save(str(path))
+    print(f"  {name}: {dlg.width()}x{dlg.height()}, {path.stat().st_size:,} bytes")
+    dlg.close()
+    app.processEvents()
+
+
 def main() -> int:
     app = QApplication.instance() or QApplication([])
     theme.set_scheme("light")
     export_gif(theme.current())
+    export_picker(app, "light")
+    export_picker(app, "dark")
     export_dialog(app, "light")
     export_dialog(app, "dark")
     # 主界面已「已登录」时，登录页显示的最近同步时间与绿色加粗状态行

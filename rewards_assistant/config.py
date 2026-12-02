@@ -1,18 +1,16 @@
 """全局配置与路径管理。
 
-所有用户数据（SQLite 数据库、浏览器登录态、设置）都放在同一个数据目录下，
-避免污染项目目录，也方便用户备份与彻底卸载。
+**账号完全独立**：数据根目录（如 ``~/.local/share/msrewardsassistant``）
+下**直接**是若干账号目录 ``<id>/``，没有 ``instances/`` 中间层，也没有
+共享指针文件。每个账号——包括 ``default``——地位完全相同，独占自己的
+``rewards.db``（积分 / 设置 / 凭证 / 同步状态 / 缓存）、``debug.log``、
+``browser_profile/``、自动化快照、XDG 缓存、IPC key 与开机自启项，
+因此可以登录不同的 Microsoft 账号且互不干扰，也都能整体删除。
 
-**多开环境**：一个进程对应一个实例（``--instance <id>`` / 环境变量
-``MS_REWARDS_INSTANCE``）。内置实例 ``default`` 沿用原来的数据目录，旧数据
-零迁移；其余实例各自落在 ``<base>/instances/<id>/`` 下，设置、积分库、
-加密凭证、浏览器 profile、运行日志、自动化快照、开机自启项全部独立，
-因此可以登录不同的 Microsoft 账号且互不干扰。
-
-「启动默认环境」是写在根目录 ``default_instance.json`` 的指针：不传
-``--instance`` 也没有环境变量时，进程进入指针指向的环境。它与内置
-``default`` 目录是两个概念——后者是所有实例的根目录，永远存在、永远
-不可删除，因此删环境只删 ``instances/<id>/``，不会动到其它环境。
+一个进程只绑定一个账号（``--instance <id>`` / ``MS_REWARDS_INSTANCE``）。
+「启动默认账号」不是指针文件，而是写在对应账号 ``instance.json`` 里的
+``is_default`` 标记；账号全被删光时由 ``bootstrap.ensure_first()`` 补建
+``default``。旧布局迁移由 ``bootstrap.migrate_layout()`` 在导入数据层前完成。
 """
 from __future__ import annotations
 
@@ -47,7 +45,9 @@ LOGIN_WINDOW_SECONDS = 300         # 「打开浏览器登录」窗口保持时�
 
 ENV_INSTANCE = "MS_REWARDS_INSTANCE"
 DEFAULT_INSTANCE = "default"
-DEFAULT_INSTANCE_POINTER = "default_instance.json"
+# 「启动默认账号」不再单独占一个根目录文件：标记写进各账号 instance.json
+# 的 is_default 字段，数据根目录下就只剩若干账号目录本身。
+DEFAULT_META_FLAG = "is_default"
 _SINGLE_KEY = "MSRewardsAssistant_SingleInstance_v1"
 _WIN_APP_ID = "Independent.RewardsActivityCompanion"
 INSTANCE_META = "instance.json"
@@ -68,48 +68,68 @@ def normalize_instance_id(raw) -> str:
     return DEFAULT_INSTANCE if name == "instances" else name
 
 
-def default_instance_pointer_path() -> Path:
-    """启动默认环境指针文件；放在根目录，不属于任何一个实例的数据目录。"""
-    return base_data_dir() / DEFAULT_INSTANCE_POINTER
+def account_dirs(base: Path) -> list[Path]:
+    """数据根目录下直接就是若干账号目录；只认带 instance.json 的。"""
+    try:
+        return sorted(d for d in base.iterdir()
+                      if d.is_dir() and (d / INSTANCE_META).is_file())
+    except OSError:
+        return []
 
 
 @lru_cache(maxsize=8)
 def _preferred_default_for(base: str) -> str:
-    """按数据根目录缓存；不同 ``MS_REWARDS_HOME`` 互不串值。"""
-    try:
-        pointer = Path(base) / DEFAULT_INSTANCE_POINTER
-        obj = json.loads(pointer.read_text(encoding="utf-8"))
-        ident = normalize_instance_id(obj.get("id") if isinstance(obj, dict) else None)
-    except (OSError, ValueError, TypeError, AttributeError):
-        return DEFAULT_INSTANCE
-    if ident == DEFAULT_INSTANCE:
-        return DEFAULT_INSTANCE
-    if not (Path(base) / "instances" / ident / INSTANCE_META).is_file():
-        return DEFAULT_INSTANCE
-    return ident
+    """按数据根目录缓存；默认标记存在各账号 instance.json 的 is_default。"""
+    root = Path(base)
+    fallback = DEFAULT_INSTANCE
+    for d in account_dirs(root):
+        try:
+            meta = json.loads((d / INSTANCE_META).read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError):
+            continue
+        if isinstance(meta, dict) and meta.get(DEFAULT_META_FLAG):
+            return normalize_instance_id(d.name)
+        if d.name == DEFAULT_INSTANCE:
+            fallback = DEFAULT_INSTANCE
+    return fallback
 
 
 def preferred_default_id() -> str:
-    """不带 ``--instance`` 启动时进入的环境；文件无效一律回落内置 default。
-
-    指针指向的环境必须真实存在，避免删环境后留下一个空壳默认值。写入后会
-    清缓存；另一个进程改了指针，本进程重启后生效。
-    """
+    """不带 ``--instance`` 时登录页默认选中的账号；无标记回落 default。"""
     return _preferred_default_for(str(base_data_dir()))
 
 
-def set_preferred_default(ident) -> str:
-    """把某个环境设为启动默认；内置 default 表示恢复出厂设置。"""
-    name = normalize_instance_id(ident)
-    if name != DEFAULT_INSTANCE and not (
-            instances_root() / name / INSTANCE_META).is_file():
-        raise ValueError("该环境不存在，无法设为默认")
-    pointer = default_instance_pointer_path()
-    pointer.parent.mkdir(parents=True, exist_ok=True)
-    tmp = pointer.with_name(pointer.name + ".tmp")
-    tmp.write_text(json.dumps({"id": name}, ensure_ascii=False) + "\n",
+def _atomic_meta(path: Path, meta: dict) -> None:
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n",
                    encoding="utf-8")
-    os.replace(str(tmp), str(pointer))
+    os.replace(str(tmp), str(path))
+
+
+def set_preferred_default(ident) -> str:
+    """把某个账号设为启动默认；标记只写它自己的 instance.json。"""
+    name = normalize_instance_id(ident)
+    root = base_data_dir()
+    target = root / name
+    if not (target / INSTANCE_META).is_file():
+        raise ValueError("该账号不存在，无法设为默认")
+    for d in account_dirs(root):
+        try:
+            meta = json.loads((d / INSTANCE_META).read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError):
+            continue
+        if not isinstance(meta, dict):
+            continue
+        wanted = d.name == name
+        if wanted and meta.get(DEFAULT_META_FLAG):
+            continue
+        if not wanted and not meta.get(DEFAULT_META_FLAG):
+            continue
+        if wanted:
+            meta[DEFAULT_META_FLAG] = True
+        else:
+            meta.pop(DEFAULT_META_FLAG, None)
+        _atomic_meta(d / INSTANCE_META, meta)
     _preferred_default_for.cache_clear()
     return name
 
@@ -172,7 +192,7 @@ def _base_root(override: str | None, home: str, platform: str,
 
 
 def base_data_dir() -> Path:
-    """所有实例共享的根目录（默认实例本身就用它）。"""
+    """数据根目录；下面直接是若干账号目录，不含任何共享数据文件。"""
     return _base_root(
         os.environ.get("MS_REWARDS_HOME"), _current_home(), sys.platform,
         os.environ.get("LOCALAPPDATA"))
@@ -187,20 +207,26 @@ def clear_path_cache() -> None:
 
 @lru_cache(maxsize=64)
 def _instance_home_cached(name: str, root: Path) -> Path:
-    home = root if name == DEFAULT_INSTANCE else root / "instances" / name
+    """数据根目录下**直接**是若干账号目录，没有 instances/ 中间层。
+
+    每个账号（包括 ``default``）地位完全相同，都能整体删除；删除后不会
+    影响其它账号，也不会留下指向空目录的指针文件。
+    """
+    home = root / name
     home.mkdir(parents=True, exist_ok=True)
     return home
 
 
 def instances_root() -> Path:
-    return base_data_dir() / "instances"
+    """账号目录的容器 = 数据根目录本身（保留旧函数名供调用方使用）。"""
+    return base_data_dir()
 
 
 def instance_home(ident: Optional[str] = None) -> Path:
-    """某个实例独占的数据目录；默认实例沿用既有数据目录。
+    """某个账号独占的数据目录 ``<数据根>/<id>/``。
 
-    传 ident 可查询「别的实例」的目录（不切换当前进程环境），供环境管理
-    界面列目录用；不传则用当前进程实例。
+    传 ident 可查询「别的账号」的目录（不切换当前进程环境），供账号管理
+    界面列目录用；不传则用当前进程账号。
     """
     name = normalize_instance_id(ident) if ident is not None else instance_id()
     return _instance_home_cached(name, base_data_dir())
@@ -211,10 +237,8 @@ def instance_meta_path(ident: Optional[str] = None) -> Path:
 
 
 def instance_label(ident: Optional[str] = None) -> str:
-    """实例显示名；默认实例固定显示中文「默认环境」（界面可按语言替换）。"""
+    """账号昵称；所有实例一律读 ``instance.json`` 的 ``label``，无特权。"""
     name = normalize_instance_id(ident) if ident is not None else instance_id()
-    if name == DEFAULT_INSTANCE:
-        return "默认环境"
     try:
         meta = json.loads(instance_meta_path(name).read_text(encoding="utf-8"))
         label = str(meta.get("label") or "").strip()
@@ -222,7 +246,7 @@ def instance_label(ident: Optional[str] = None) -> str:
             return label[:24]
     except (OSError, ValueError, TypeError):
         pass
-    return name
+    return "默认环境" if name == DEFAULT_INSTANCE else name
 
 
 def window_title() -> str:

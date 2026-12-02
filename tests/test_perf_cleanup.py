@@ -82,10 +82,10 @@ def test_path_cache_switches_with_environment(tmp_path, monkeypatch):
     a = config.data_dir()
     monkeypatch.setenv("MS_REWARDS_HOME", str(tmp_path / "b"))
     b = config.data_dir()
-    assert a != b and b == tmp_path / "b"
+    assert a != b and b == tmp_path / "b" / "default"
     # 显式实例切换也不能命中旧缓存
     monkeypatch.setenv(config.ENV_INSTANCE, "acct-2")
-    assert config.data_dir() == tmp_path / "b" / "instances" / "acct-2"
+    assert config.data_dir() == tmp_path / "b" / "acct-2"
 
 
 def test_path_cache_can_be_cleared(tmp_path, monkeypatch):

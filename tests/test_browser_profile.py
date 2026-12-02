@@ -27,9 +27,11 @@ def _seed_cookies(tmp_path, monkeypatch):
 
 def test_automation_profile_is_fresh_empty_and_isolated(tmp_path, monkeypatch):
     monkeypatch.setenv("MS_REWARDS_HOME", str(tmp_path))
-    assert browser.app_profile_dir() == tmp_path / "browser_profile"
+    from rewards_assistant import config
+    config.clear_path_cache()
+    assert browser.app_profile_dir() == config.data_dir() / "browser_profile"
     snap = browser.new_automation_profile_dir()
-    assert snap.parent == tmp_path and snap.name.startswith("automation_edge_profile_")
+    assert snap.parent == config.data_dir() and snap.name.startswith("automation_edge_profile_")
     assert snap != browser.app_profile_dir()
     assert list(snap.iterdir()) == [], "全新目录必须为空：不复制任何 profile 文件"
     assert not (snap / "SingletonLock").exists()

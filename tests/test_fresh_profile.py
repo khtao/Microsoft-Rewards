@@ -59,7 +59,8 @@ def test_prune_keeps_only_recent_snapshots(tmp_path, monkeypatch):
     monkeypatch.setenv("MS_REWARDS_HOME", str(tmp_path))
     made = [browser.new_automation_profile_dir() for _ in range(6)]
     browser.prune_automation_profiles(keep=3)
-    left = [d for d in tmp_path.iterdir()
+    from rewards_assistant import config
+    left = [d for d in config.data_dir().iterdir()
             if d.is_dir() and d.name.startswith("automation_edge_profile_")]
     assert len(left) == 3
     assert all(d in made for d in left)

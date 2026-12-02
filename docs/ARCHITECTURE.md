@@ -126,7 +126,27 @@ flowchart LR
 - 单个 kv 值坏 JSON / 凭证密文校验失败 → 只删除该项并回默认（设置回 `DEFAULT_SETTINGS`、凭证视为未登录），**不重建整库**，积分历史与其它状态不受影响。
 - `kv_set` 失败（磁盘满、只读、权限不足）→ 返回 `False` 并标记降级；`Settings` / `CookieStore` / `sync_state` 各自回退到原来的独立文件 + 原子替换，内存态继续可用。两条路都写不进去时 `CookieStore.save()` 明确返回 0，绝不假装登录成功。
 - 旧版四个状态文件、两份日志、两个 `~/.cache` 在首次启动时一次性迁移：凭证搬密文、坏文件按约定删除、旧日志追加进 `debug.log` 后删除；任何一步失败都保留原文件，下次启动重试。
-- 保留 `default_instance.json` 与各 `instances/<id>/instance.json`：前者必须在**导入数据层之前**决定本进程实例 id，后者是 `list_instances()` 扫描目录时的身份锚点，两者都不能并进状态库。
+- 保留各账号自己的 `instance.json`（昵称、创建时间、`auto_login`、`is_default`、`running_pid`）：它既是 `list_instances()` 的身份锚点，也是启动器在**导入数据层之前**唯一要读的账号元数据，不能并进状态库。
+
+## 账号体系与启动器
+
+**按名称平铺、完全独立**：数据根目录下**直接**是若干账号目录 `<id>/`，没有 `instances/` 中间层，也没有 `default_instance.json` 指针文件。每个账号——包括 `default`——地位完全相同，独占 `rewards.db`（积分 / 设置 / 凭证 / 同步状态 / 缓存）、`debug.log`、`browser_profile/`、自动化快照、XDG 缓存、IPC key 与自启动项，因此都能整体删除，删掉一个不会影响其它账号。
+
+`instance.json` 保存昵称 `label`、创建时间、`auto_login`、`is_default` 与 `running_pid`。`instances.list_instances()` 只认带这个文件的目录；账号全被删光时返回空列表，由 `bootstrap.ensure_first()` 下次启动补建 `default`。「启动默认账号」是 `is_default` 标记而非指针，`set_preferred_default()` 会在所有账号间原子地转移这个标记。新建账号一律分配 `acct-N`，不会与 `default` 抢 id。
+
+**旧布局迁移**（`bootstrap.migrate_layout()`，在导入数据层之前执行）：更早版本把默认账号数据直接放在根目录、其它账号放在 `instances/<id>/`；中间版本曾把所有账号（含 default）都收进 `instances/<id>/` 并用指针文件选默认。现在先把 `instances/` 里的账号目录**整体上移一层**，再把根目录散落的旧 default 数据搬进 `default/`，最后把指针文件转成 `is_default` 标记并删除指针。全程同分区 `rename`，凭证、积分历史与日志零丢失；已是新布局时立即返回，带 `--instance` 直接启动时同样会执行一次。
+
+**启动器**（`bootstrap.py`，纯标准库、不绑定账号、不构造窗口）：不带 `--instance` 时 `plan()` 分三种情况——
+
+1. **已有账号主界面在运行**（读各账号 `running_pid` + `_pid_alive`，崩溃残留自动失效）→ 只拉起一个不绑定账号的 `--picker` 进程显示账号选择页，不抢已运行的窗口；
+2. 没有账号运行、但有账号勾了 `auto_login` → **为每一个**各 `spawn()` 一个 `--instance <id> --auto-login` 进程，多个主界面同时打开；
+3. 一个自动登录都没勾 → 只拉起启动默认账号的 `--show-login` 进程显示账号选择页。
+
+启动器随后退出，不进入 Qt。账号进程主界面真正起来后由 `instances.mark_running()` 写 pid，正常退出时 `clear_running()` 清掉。
+
+**QQ 风格账号选择页**（`ui/account_picker.py` / `ui/login_page.py`）：上方复用 `LoginGuideWidget` 的 5 帧登录流程动画，中间是 `QPainter` 矢量绘制的简笔头像、昵称与「+」新建，下方是「自动登录」勾选与蓝色「登录」按钮。选中已存在账号、或点「+」完成创建，都**直接进入主界面**——登录页不调用 `sync_now`、不把同步成功当作放行条件。`--picker` 是不绑定账号的独立登录页进程，选中后由 `instances.launch_instance(..., gate="auto")` 拉起或经 IPC 唤醒对应账号。浏览器会话登录（本人输账号 / MFA）仍是 `ui/login_dialog.py` 的职责，主界面显示未登录时可从那里补登。
+
+**登录门**：`__main__` 把 `MS_REWARDS_LOGIN_GATE` 固定为 `auto` / `login`；默认是 `auto`（手动 `--instance` 指定账号即直接进主界面），只有启动器显式 `--show-login` 才让 `app.run()` 先弹选择页。`--quit` 在启动器分支直接返回，不会反向把应用打开。
 
 ## 性能与代码清理（2.3）
 
@@ -246,6 +266,6 @@ macOS 由 `build_macos.sh` 产出 `dist/MSRewardsAssistant.app` 与 `macos-dist/
 - **界面数据构造保持轻量**：`Settings` 复制 `DEFAULT_SETTINGS` 时只递归处理内建容器、标量直接返回；`viewmodel` 的 `timedelta` 在模块级导入，`calendar_week()` 一周只遍历一次，同时得到每天圆点状态与周合计；`group_tasks()` / `_points_by_day()` 的行取值走 `get_field()` 命中路径。
 - **只读口径**：只 GET `/dashboard` 与 `/earn` 两个白名单页面，不 POST、不点击、不搜索、不领取、不注入脚本；读不到不写 0、失败保留快照、运行期不同步。
 - **账号数据独立删除**：设置页「运行环境」的当前环境那一行提供两道确认的「删除账号」入口（均默认「否」），本机账号不再单独成卡，执行 `AuthManager().logout()` 清除当前实例的加密凭证、遗留明文文件与应用独立 profile 登录态；积分历史、设置与其它环境不动，删除后由本人重新登录。
-- **启动默认环境与环境删除**：`config.preferred_default_id()` 读根目录 `default_instance.json` 的指针，不带 `--instance` 时决定进入哪个环境；`__main__.main()` 在导入数据层前把 id 固定进环境变量，因此运行中改指针只影响下次启动。`instances._entry()` 为每行给出 `is_builtin_default` / `is_preferred_default` / `can_delete` / `can_set_default`，设置页据此把删除键放在名称旁：只允许删当前环境，内置根目录（同时是 `instances/` 的父目录）与启动默认环境都不显示删除键。`instances.delete_instance()` 用 `shutil.rmtree()` 只删 `instances/<id>/`，先清自启动项、再由界面关掉当前进程，避免 SQLite / 运行日志把目录重新建回来；两道确认均默认「否」。
+- **启动默认账号与账号删除**：`config.preferred_default_id()` 扫描各账号 `instance.json` 的 `is_default` 标记，决定登录页默认选中谁；没有标记时回落 `default`。所有账号都独占 `<数据根>/<id>/`，因此 `can_delete` 只取决于「是否为当前进程绑定的账号」，**默认账号也能整体删除**。`instances.delete_instance()` 用 `shutil.rmtree()` 只删该目录，先清自启动项、删后把 `is_default` 转移给剩余账号，再由界面关掉当前进程，避免 SQLite / 运行日志把目录重新建回来；两道确认均默认「否」。
 
 链路细节与约束以源码注释为准；本文件只描述当前结构，不记录开发过程。

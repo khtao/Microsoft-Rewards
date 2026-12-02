@@ -162,6 +162,10 @@ QLabel#body {{ color: {c['text_sub']}; font-size: 13px; }}
 QLineEdit#body {{ font-size: 13px; }}
 QLineEdit#body:focus {{ border-color: {c['primary']}; }}
 QLineEdit#body:disabled {{ color: {c['text_muted']}; }}
+/* 每个账号行的「自动登录」复选框：与设置页正文同字号、同配色 */
+QCheckBox {{ color: {c['text_sub']}; font-size: 13px; spacing: 6px; }}
+QCheckBox::indicator {{ width: 15px; height: 15px; }}
+QCheckBox:disabled {{ color: {c['text_muted']}; }}
 QLabel#group {{ color: {c['text_sub']}; font-size: 12px; }}
 QLabel#cardTitle {{ font-weight: 600; font-size: 15px; }}
 QLabel#status {{ color: {c['text_sub']}; font-size: 12px; }}

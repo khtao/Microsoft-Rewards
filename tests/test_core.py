@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from rewards_assistant import config
 from rewards_assistant.config import Settings, normalize_run_times
 from rewards_assistant.pending import (
     all_reward_tasks_done, outstanding, pending_activity_links,
@@ -35,7 +36,8 @@ def test_times_validation():
 
 def test_migrate_old_switch_and_save_atomically(monkeypatch, tmp_path):
     monkeypatch.setenv("MS_REWARDS_HOME", str(tmp_path))
-    path = tmp_path / "settings.json"
+    config.clear_path_cache()
+    path = config.data_dir() / "settings.json"
     path.write_text('{"auto_open_time": "07:35", "auto_run_pending": true, '
                     '"search_panel": {"level": 3}, "sync_interval_minutes": 30}', encoding="utf-8")
     settings = Settings()

@@ -94,7 +94,8 @@ def test_dialog_shows_last_sync_time_green_and_bold(isolated, qapp):
     dlg = LoginDialog()
     text = dlg.status.text()
     assert "最近同步：" in text and "同步成功" in text
-    assert "11-" in text                     # 时间戳
+    import re
+    assert re.search(r"\d{2}-\d{2} \d{2}:\d{2}:\d{2}", text), text  # 时间戳
     assert "尚未检测会话状态" not in text
     assert theme.current()["green"] in _style(dlg)
     assert "font-weight:700" in _style(dlg)

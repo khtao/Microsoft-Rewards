@@ -4,6 +4,7 @@ import json
 import pytest
 
 from rewards_assistant import state
+from rewards_assistant import config
 from rewards_assistant.config import Settings, DEFAULT_SETTINGS
 
 
@@ -12,7 +13,9 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setenv("MS_REWARDS_HOME", str(tmp_path))
     state._degraded_reason = None
     state._last_event = "ok"
-    return tmp_path
+    # 2.4 起所有账号（含 default）都在 instances/<id>/，旧文件要写到实例目录
+    config.clear_path_cache()
+    return config.data_dir()
 
 
 def test_defaults_and_batch_roundtrip(home):

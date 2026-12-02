@@ -90,6 +90,11 @@ hiddenimports += [
     # 登录对话框的流程插画在运行时用 QPainter 绘制；显式登记，避免
     # 某些 hook 组合把延迟导入的模块漏出 Analysis。
     'rewards_assistant.ui.login_guide',
+    # 启动器 / 账号选择页 / 独立登录页进程都在 __main__.main() 里按分支
+    # 延迟导入：frozen 包若漏掉这几个，双击图标会直接 ModuleNotFoundError。
+    'rewards_assistant.bootstrap',
+    'rewards_assistant.ui.account_picker',
+    'rewards_assistant.ui.login_page',
 ]
 
 a = Analysis(

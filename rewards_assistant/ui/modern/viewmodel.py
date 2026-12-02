@@ -244,21 +244,22 @@ I18N: Dict[str, Dict[str, str]] = {
         "status.all_done": "已完成，无需动作", "status.synced": "已同步积分",
         "status.stopping": "正在停止", "status.completing": "正在完成任务",
         "instance_title": "运行环境", "instance_hint":
-            "每个环境独立保存账号、积分记录与设置，可同时打开多个窗口；"
-            "可将其它环境设为默认，只能删除当前环境，默认环境不能删除",
+            "每个账号按名称独立保存会话、积分记录与设置，可同时打开多个窗口；"
+            "可将其它账号设为默认，当前账号（包括默认账号）都可删除",
         "instance_default": "默认环境", "instance_current": "当前",
         "instance_preferred": "默认", "instance_open": "打开",
         "instance_set_default": "设为默认", "instance_delete": "删除环境",
-        "instance_new": "新建并打开独立环境",
-        "instance_name_hint": "环境名称（可选，如：工作账号）",
-        "instance_set_default_done": "已设为默认环境，下次启动时生效",
-        "instance_delete_title": "删除当前环境",
-        "instance_delete_q1": "第一步确认：将删除当前环境独立保存的账号、积分记录、"
-                              "设置与日志。此操作不可恢复，其它环境不受影响。",
-        "instance_delete_q2": "最后确认：当前窗口的环境数据将立即清除，窗口随机关闭。"
+        "instance_auto_login": "自动登录", "instance_auto_login_done": "已更新自动登录设置",
+        "instance_new": "新建并打开独立账号",
+        "instance_name_hint": "账号名称（可选，如：工作账号）",
+        "instance_set_default_done": "已设为默认账号，下次启动时生效",
+        "instance_delete_title": "删除当前账号",
+        "instance_delete_q1": "第一步确认：将删除当前账号独立保存的会话、积分记录、"
+                              "设置与日志。此操作不可恢复，其它账号不受影响。",
+        "instance_delete_q2": "最后确认：当前窗口的账号数据将立即清除，窗口随机关闭。"
                               "请确认已经备份需要保留的内容。",
-        "instance_deleted": "当前环境已清除，窗口即将关闭",
-        "instance_busy": "请先停止正在运行的同步或搜索任务，再删除环境",
+        "instance_deleted": "当前账号已清除，窗口即将关闭",
+        "instance_busy": "请先停止正在运行的同步或搜索任务，再删除账号",
     },
     "en": {
         "app_title": "Assistant", "settings": "Settings",
@@ -308,11 +309,12 @@ I18N: Dict[str, Dict[str, str]] = {
         "status.limit": "Daily limit reached", "status.error": "Error",
         "status.all_done": "All tasks done — nothing to do", "status.synced": "Points synced",
         "status.stopping": "Stopping", "status.completing": "Completing tasks",
-        "instance_title": "Environments", "instance_hint":
-            "Each environment keeps its own account, points and settings; set another as default, delete only the current one, the default cannot be deleted",
+        "instance_title": "Accounts", "instance_hint":
+            "Each account keeps its own session, points and settings in a folder named after it; set another as default, delete the current one — including the default",
         "instance_default": "Default", "instance_current": "Current",
         "instance_preferred": "Default", "instance_open": "Open",
         "instance_set_default": "Set default", "instance_delete": "Delete env",
+        "instance_auto_login": "Auto sign-in", "instance_auto_login_done": "Auto sign-in updated",
         "instance_new": "Create & open environment",
         "instance_name_hint": "Environment name (optional, e.g. Work account)",
         "instance_set_default_done": "Set as default; takes effect on next launch",
