@@ -1,4 +1,4 @@
-# 积分活动管理助手 2.4
+# 积分活动管理助手
 
 [![Build packages](https://github.com/khtao/Microsoft-Rewards/actions/workflows/build.yml/badge.svg)](https://github.com/khtao/Microsoft-Rewards/actions/workflows/build.yml)
 [![Latest release](https://img.shields.io/github/v/release/khtao/Microsoft-Rewards?label=release)](https://github.com/khtao/Microsoft-Rewards/releases)
