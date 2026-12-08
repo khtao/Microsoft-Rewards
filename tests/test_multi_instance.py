@@ -260,8 +260,3 @@ def test_linux_new_instance_gets_private_xdg_cache():
     # 所有账号都拿独立缓存，不再只对「非默认实例」生效
     assert "is_default_instance()" not in src
 
-
-def test_readme_documents_multi_instance():
-    text = (ROOT / "README.md").read_text("utf-8")
-    assert "--instance" in text and "多开" in text
-    assert "MS_REWARDS_INSTANCE" in text

@@ -29,7 +29,7 @@ def test_dependency_layers_are_separate():
     assert "-r requirements.txt" in build and "-r requirements.txt" in dev
     assert any(l.startswith("pyinstaller>=6.0") for l in build)
     assert any(l.startswith("pytest>=") for l in dev)
-    assert any(l.startswith("pillow>=") for l in dev), "演示 GIF 回归需要 Pillow"
+    assert not any("pillow" in l for l in dev), "测试依赖不夹带演示图生成工具"
     assert not any("pytest" in l for l in build)
     assert not any("pyinstaller" in l for l in dev)
 

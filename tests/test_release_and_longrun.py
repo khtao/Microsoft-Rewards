@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
-"""本轮交付契约：README 演示动图、长期运行资源上限、Release 版本+架构命名。
+"""长期运行资源上限与 Release 命名回归。
 
-全部离线；日志轮转与清理都在临时数据目录里做，不碰用户真实数据。
+只测实质性代码行为：日志轮转、每日清理、导出有界读取、打包脚本的版本
+与处理器要求声明。演示图与 README 属于交付素材，不设测试用例。
+全部离线，日志轮转与清理都在临时数据目录里做，不碰用户真实数据。
 """
 from __future__ import annotations
 
@@ -9,47 +11,11 @@ import os
 import time
 from pathlib import Path
 
-import pytest
-
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def _src(rel: str) -> str:
     return (ROOT / rel).read_text("utf-8")
-
-
-# ---------------------------------------------------------------- 演示动图
-
-def test_overview_gif_is_a_looping_window_sized_scroll_demo():
-    Image = pytest.importorskip("PIL.Image")
-    from PIL import ImageChops, ImageStat
-
-    path = ROOT / "assets" / "overview.gif"
-    assert path.stat().st_size > 20_000
-    assert path.read_bytes()[:6] in (b"GIF87a", b"GIF89a")
-    with Image.open(path) as im:
-        assert im.size == (392, 760), "必须是正常窗口尺寸，不是拉高的长截图"
-        assert im.n_frames >= 40
-        assert im.info.get("loop") == 0, "GIF 必须无限循环"
-
-        def frame(i):
-            im.seek(i)
-            return im.convert("RGB")
-
-        light, scrolled, dark = frame(0), frame(6), frame(34)
-        # 纵向滚动：同一主题下不同帧内容明显不同
-        assert sum(ImageStat.Stat(ImageChops.difference(light, scrolled)).mean) > 30
-        # 亮色 / 深色合并在同一个 GIF 里：背景亮度差要大
-        lpx, dpx = light.getpixel((3, 400)), dark.getpixel((3, 400))
-        assert sum(lpx) > 600 and sum(dpx) < 200, (lpx, dpx)
-
-
-def test_readme_gif_generator_matches_shipped_asset():
-    script = _src("tools/render_readme_gif.py")
-    assert "W, H = 392, 760" in script
-    assert "SCROLL_STEPS" in script and "verticalScrollBar" in script
-    assert 'set_pref("ui_theme", "深色")' in script
-    assert 'set_pref("ui_theme", "浅色")' in script
 
 
 # ---------------------------------------------------------------- 日志与文件上限

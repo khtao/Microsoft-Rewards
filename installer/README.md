@@ -1,6 +1,6 @@
-# Windows 安装包（Inno Setup，2.4）
+# Windows 安装包（Inno Setup）
 
-`MSRewardsAssistant_<版本>_<架构>_Setup.exe` 由 [Inno Setup](https://jrsoftware.org/isinfo.php) 生成，是一个**自带图形安装向导**的单文件 exe：双击 → 向导 → 自动装完。它自动创建桌面图标、开始菜单程序组、卸载程序、卸载注册项（「设置 → 应用」可见），不联网、不需要同目录任何其他文件。版本号与 `config.APP_VERSION` 一致，当前为 **2.4**。
+`MSRewardsAssistant_<版本>_<架构>_Setup.exe` 由 [Inno Setup](https://jrsoftware.org/isinfo.php) 生成，是一个**自带图形安装向导**的单文件 exe：双击 → 向导 → 自动装完。它自动创建桌面图标、开始菜单程序组、卸载程序、卸载注册项（「设置 → 应用」可见），不联网、不需要同目录任何其他文件。版本号以 `config.APP_VERSION` 为准，构建脚本会自动写进文件名。
 
 这一版的安装体验做了四件事：
 
@@ -84,7 +84,7 @@ installer\build_inno.bat "D:\Tools\ISCC.exe"    手动指定编译器路径
 
 | 段 | 关键配置 | 效果 |
 | --- | --- | --- |
-| `[Setup]` | `#define MyAppVersion "2.4"` | `AppVersion` / `VersionInfoVersion` / 向导显示版本统一为 2.4 |
+| `[Setup]` | `#define MyAppVersion "<版本>"` | `AppVersion` / `VersionInfoVersion` / 向导显示版本与之一致 |
 | | `PrivilegesRequired=lowest` + `PrivilegesRequiredOverridesAllowed=dialog` + `UsePreviousPrivileges=no` | 默认当前用户级、**不弹 UAC**；向导提供「为所有用户安装」选项（选它才提权），并自动支持 `/ALLUSERS` `/CURRENTUSER`；每次交互安装都显示该选择，不沿用旧模式 |
 | | `DefaultDirName={autopf}\{#MyAppName}` | auto 常量：所有用户 → Program Files，当前用户 → `%LOCALAPPDATA%\Programs`，一条配置覆盖两种模式 |
 | | `LanguageDetectionMethod=uilanguage` / `ShowLanguageDialog=no` | 按系统 UI 语言自动选中文 / 英文，不弹语言选择框 |
@@ -125,7 +125,7 @@ installer\build_inno.bat "D:\Tools\ISCC.exe"    手动指定编译器路径
 三种方式，效果一致：
 
 - 开始菜单 → `MSRewardsAssistant` → `卸载 MSRewardsAssistant`
-- 设置 → 应用 → `MSRewardsAssistant 2.4` → 卸载
+- 设置 → 应用 → `MSRewardsAssistant <版本>` → 卸载
 - 命令行：`"%LOCALAPPDATA%\Programs\MSRewardsAssistant\unins000.exe"`（所有用户安装时在 `%ProgramFiles%\MSRewardsAssistant\`）
 
 向导本身自带卸载确认页，也可以 `/VERYSILENT` 静默卸载。
@@ -135,14 +135,14 @@ installer\build_inno.bat "D:\Tools\ISCC.exe"    手动指定编译器路径
 Inno Setup 生成的 exe 自带这套标准参数：
 
 ```
-MSRewardsAssistant_2.4_x64_Setup.exe /VERYSILENT /SP- /CURRENTUSER   静默装到当前用户（推荐，抑制安装模式对话框）
-MSRewardsAssistant_2.4_x64_Setup.exe /VERYSILENT /SP- /ALLUSERS     静默为所有用户安装（需管理员权限，触发 UAC）
-MSRewardsAssistant_2.4_x64_Setup.exe /LANG=english                 临时强制英文向导（也可 /LANG=chinesesimplified）
-MSRewardsAssistant_2.4_x64_Setup.exe /SILENT                       显示进度条、无交互
-MSRewardsAssistant_2.4_x64_Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-   完整静默
-MSRewardsAssistant_2.4_x64_Setup.exe /VERYSILENT /TASKS=""         静默安装但不建桌面图标
-MSRewardsAssistant_2.4_x64_Setup.exe /LOG="C:\mra_setup.log"     写安装日志
-MSRewardsAssistant_2.4_x64_Setup.exe /NORESTART /NOCANCEL        无人值守常用组合
+MSRewardsAssistant_<版本>_<架构>_Setup.exe /VERYSILENT /SP- /CURRENTUSER   静默装到当前用户（推荐，抑制安装模式对话框）
+MSRewardsAssistant_<版本>_<架构>_Setup.exe /VERYSILENT /SP- /ALLUSERS     静默为所有用户安装（需管理员权限，触发 UAC）
+MSRewardsAssistant_<版本>_<架构>_Setup.exe /LANG=english                 临时强制英文向导（也可 /LANG=chinesesimplified）
+MSRewardsAssistant_<版本>_<架构>_Setup.exe /SILENT                       显示进度条、无交互
+MSRewardsAssistant_<版本>_<架构>_Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-   完整静默
+MSRewardsAssistant_<版本>_<架构>_Setup.exe /VERYSILENT /TASKS=""         静默安装但不建桌面图标
+MSRewardsAssistant_<版本>_<架构>_Setup.exe /LOG="C:\mra_setup.log"     写安装日志
+MSRewardsAssistant_<版本>_<架构>_Setup.exe /NORESTART /NOCANCEL        无人值守常用组合
 ```
 
 `/VERYSILENT` 单独用仍可能弹「This will install...」启动提示，无人值守时务必带 `/SP-`。启用 `PrivilegesRequiredOverridesAllowed=dialog` 后，静默安装**不弹**安装模式对话框、默认按当前用户安装；显式传 `/CURRENTUSER` 或 `/ALLUSERS` 可完全确定模式，`/LANG=` 可临时覆盖跟随系统的语言。`[Run]` 的 `skipifsilent` 保证 `/SILENT` `/VERYSILENT` 不会启动主程序。退出码 **0 才是成功**，其余都算失败。
@@ -160,7 +160,7 @@ MSRewardsAssistant_2.4_x64_Setup.exe /NORESTART /NOCANCEL        无人值守常
 最快的一条命令（干净机 PowerShell）：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -NoProfile -File .\verify_setup.ps1 -Mode Full -SetupExe .\MSRewardsAssistant_2.4_x64_Setup.exe -Manifest .\dist_manifest.json
+powershell -ExecutionPolicy Bypass -NoProfile -File .\verify_setup.ps1 -Mode Full -SetupExe .\MSRewardsAssistant_<版本>_<架构>_Setup.exe -Manifest .\dist_manifest.json
 ```
 
 它自动跑：干净基线 → 静默安装（查退出码 0）→ 目录树/关键 DLL/快捷方式/HKCU 卸载项/逐文件 SHA256/启动 5 秒 → **写数据标记后二次静默安装（验证旧版先卸载、数据保留、不留两套）** → 静默卸载 → 程序与图标全清、用户数据保留。全部通过才打印 `VERIFICATION PASSED`。
