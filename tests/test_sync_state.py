@@ -19,7 +19,6 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6")
 
-from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from rewards_assistant.runtime import app as app_mod  # noqa: E402
 from rewards_assistant.core import session, sync_state # noqa: E402
@@ -32,11 +31,6 @@ from rewards_assistant.ui import theme  # noqa: E402
 def isolated(tmp_path, monkeypatch):
     monkeypatch.setenv("MS_REWARDS_HOME", str(tmp_path))
     return tmp_path
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 # ---------------------------------------------------------------- 持久化

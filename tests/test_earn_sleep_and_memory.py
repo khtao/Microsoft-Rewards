@@ -291,14 +291,6 @@ def test_earn_scraping_is_removed_from_sync_pipeline():
     assert "finally:\n            self.store.close_thread_connection()" in sync
 
 
-def test_source_labels_for_chart_and_history_are_consistent():
-    from rewards_assistant.core.points import points_source_label, points_display
-    assert points_source_label(BALANCE_DELTA) == "账户余额日差"
-    assert points_source_label(TASK_FALLBACK) == "任务积分合计（回退）"
-    assert "-20" in points_display(BALANCE_DELTA, -20)
-    assert "无昨日余额" in points_display(TASK_FALLBACK, 10)
-
-
 def test_single_schedule_and_manual_open_entry_not_duplicated():
     root = Path(__file__).parents[1] / "rewards_assistant"
     app = (root / "runtime" / "app.py").read_text(encoding="utf8")

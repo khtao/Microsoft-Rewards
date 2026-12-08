@@ -34,14 +34,6 @@ def calculate_daily_points(today_balance: Optional[int], yesterday_balance: Opti
     return int(task_points), TASK_FALLBACK, None
 
 
-def points_source_label(source: str) -> str:
-    if source == BALANCE_DELTA:
-        return "账户余额日差"
-    if source == PAGE_TODAY:
-        return "页面显示的今日积分"
-    return "任务积分合计（回退）"
-
-
 def points_display(source: str, points: int) -> str:
     if source == BALANCE_DELTA:
         return f"今日余额净变化 {points:+d} 分"

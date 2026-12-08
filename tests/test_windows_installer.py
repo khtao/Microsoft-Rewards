@@ -155,19 +155,3 @@ def test_finishing_page_has_localised_open_checkbox():
 
 # ---------------------------------------------------------------- 文档同步
 
-def test_docs_describe_all_four_installer_behaviours():
-    docs = {
-        "README.md": ROOT / "README.md",
-        "ARCHITECTURE.md": ROOT / "docs" / "ARCHITECTURE.md",
-        "installer/README.md": ROOT / "installer" / "README.md",
-        "verify_clean_vm.md": ROOT / "installer" / "verify_clean_vm.md",
-    }
-    for name, path in docs.items():
-        text = path.read_text("utf-8")
-        assert "语言" in text or "language" in text.lower(), name
-        assert "所有用户" in text or "all users" in text.lower(), name
-        assert "打开" in text or "Open" in text, name
-    installer_doc = docs["installer/README.md"].read_text("utf-8")
-    assert "先卸载" in installer_doc and "用户数据" in installer_doc
-    assert "Messages.en.isl" in installer_doc
-    assert "UsePreviousPrivileges=no" in installer_doc

@@ -34,7 +34,7 @@ from PySide6.QtCore import QEvent, QSize, QThread, QTimer, Qt, Signal
 from PySide6.QtGui import (QAction, QBrush, QColor, QFontMetrics, QIcon,
                            QPainter, QPainterPath, QPalette)
 from PySide6.QtWidgets import (
-    QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
+    QFileDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
     QMessageBox, QPushButton, QScrollArea, QStackedWidget, QVBoxLayout,
     QWidget,
 )
@@ -1626,10 +1626,8 @@ class ModernMainWindow(QWidget):
         path = ensure_timestamped_zip(path)
         try:
             dbg = debug_log.debug_log_path()
-            try:
-                raw = dbg.read_text("utf-8", errors="replace") if dbg.exists() else ""
-            except OSError:
-                raw = ""
+            # 只读日志尾部：长期运行后不把整份文件加载进内存。
+            raw = debug_log.read_recent_text()
             with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
                 # 磁盘只有 debug.log 一份；run.log / search_actions.jsonl 都是
                 # 导出时按级别或前缀生成的视图，不另存重复内容。

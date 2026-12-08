@@ -3,3 +3,4 @@
 # 构建机只装 requirements-build.txt，不需要 pytest；运行时只装 requirements.txt。
 -r requirements.txt
 pytest>=8.0
+pillow>=10.0

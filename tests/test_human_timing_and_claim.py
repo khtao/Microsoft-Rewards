@@ -28,11 +28,6 @@ from rewards_assistant.ui.widgets import StatCard, StatusChip
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
-
-
 # ---------------------------------------------------------------- 毫秒随机
 
 def test_jitter_is_random_and_quantised_to_milliseconds():

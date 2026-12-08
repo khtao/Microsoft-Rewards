@@ -1,6 +1,6 @@
 # 如何验证 2.4 安装包能在「干净系统」正常运行
 
-> 本文是**开发者验证工具**，不随 `MSRewardsAssistantSetup.exe` 分发。
+> 本文是**开发者验证工具**，不随 `MSRewardsAssistant_2.4_x64_Setup.exe` 分发。
 > 配套文件：`verify_setup.ps1`（自动检查）、`clean_sandbox.wsb`（沙箱配置）。
 
 ## 先说最重要的一条原则
@@ -23,13 +23,13 @@
 
 ## 准备（每次验证前）
 
-1. **只拷 2 个文件**进干净机：`MSRewardsAssistantSetup.exe` + `verify_setup.ps1`（可选再加 `dist_manifest.json`）。
+1. **只拷 2 个文件**进干净机：`MSRewardsAssistant_2.4_x64_Setup.exe` + `verify_setup.ps1`（可选再加 `dist_manifest.json`）。
    **不要**拷 `dist\`、`assets\`、`installer\setup.iss`、Inno Setup、Python —— 拷了就等于自带依赖，验证失效。
 2. **复制到虚拟机本地磁盘**（如桌面），不要从 `\\vmware-host\Shared Folders\...` 直接双击。共享文件夹会引入网络重定向器，也会带来 Web 锁定标记。
 3. **解除 Web 锁定**，否则 SmartScreen 会拦下未签名 exe，看起来像「安装包坏了」：
 
    ```powershell
-   Unblock-File .\MSRewardsAssistantSetup.exe
+   Unblock-File .\MSRewardsAssistant_2.4_x64_Setup.exe
    ```
 
    或者右键 → 属性 → 勾选「解除锁定」→ 应用。
@@ -44,7 +44,7 @@
 cd C:\Users\<user>\Desktop\MRA_TEST
 powershell -ExecutionPolicy Bypass -NoProfile -File .\verify_setup.ps1 `
     -Mode Full `
-    -SetupExe ".\MSRewardsAssistantSetup.exe" `
+    -SetupExe ".\MSRewardsAssistant_2.4_x64_Setup.exe" `
     -Manifest ".\dist_manifest.json"
 ```
 

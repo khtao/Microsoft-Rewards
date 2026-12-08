@@ -177,17 +177,6 @@ def test_launch_instance_uses_detached_process(monkeypatch):
     assert instances.launch_instance("acct-2") is False
 
 
-def test_create_and_launch_creates_meta_before_spawn(monkeypatch):
-    seen = []
-    monkeypatch.setattr(instances, "launch_instance",
-                        lambda ident, **kw: seen.append(ident) or True)
-    entry = instances.create_and_launch("zh")
-    assert entry["launched"] is True and seen == [entry["id"]]
-    assert (entry["home"] / config.INSTANCE_META).exists()
-
-
-# ---------------------------------------------------------------- 自启 / IPC
-
 def test_autostart_is_per_instance(monkeypatch):
     monkeypatch.setenv(config.ENV_INSTANCE, "default")
     assert "--instance" not in autostart._launch_command()

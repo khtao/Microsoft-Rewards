@@ -136,6 +136,10 @@ jobs:
           echo "Package version: $ACTUAL (expected $EXPECTED)"
           [[ "$ACTUAL" = "$EXPECTED" ]] || {
             echo '::error::deb version does not match config.APP_VERSION'; exit 1; }
+          CPU=$(dpkg-deb --field "$DEB" X-Processor-Requirement)
+          echo "Processor requirement: $CPU"
+          [[ -n "$CPU" ]] || {
+            echo '::error::deb is missing X-Processor-Requirement'; exit 1; }
 
       - uses: actions/upload-artifact@v4
         with:
@@ -186,9 +190,13 @@ jobs:
       - name: Verify installer
         shell: pwsh
         run: |
-          $f = Get-Item MSRewardsAssistantSetup.exe
+          $files = @(Get-ChildItem 'MSRewardsAssistant_*_Setup.exe' -File)
+          if ($files.Count -ne 1) { throw "expected one versioned setup exe, found $($files.Count)" }
+          $f = $files[0]
           if ($f.Length -lt 100000) { throw "installer too small: $($f.Length) bytes" }
-          Write-Host "MSRewardsAssistantSetup.exe: $($f.Length) bytes"
+          if ($f.BaseName -notmatch '_([0-9]+\.[0-9]+)_(x64|arm64|x86)_Setup$') {
+            throw "release name must carry version + CPU arch: $($f.Name)" }
+          Write-Host "$($f.Name): $($f.Length) bytes"
           Write-Host "ProductVersion: $($f.VersionInfo.ProductVersion)"
           $internal = 'dist\MSRewardsAssistant\_internal'
           $libs = @(Get-ChildItem $internal -Filter 'shiboken6*.dll' -File -ErrorAction SilentlyContinue)
@@ -204,7 +212,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: ms-rewards-assistant-windows-setup
-          path: MSRewardsAssistantSetup.exe
+          path: MSRewardsAssistant_*_Setup.exe
           if-no-files-found: error
           retention-days: 30
 
@@ -251,6 +259,8 @@ jobs:
           DMG=$(ls macos-dist/*.dmg)
           hdiutil imageinfo "$DMG" >/dev/null
           echo "DMG: $DMG ($(stat -f%z "$DMG") bytes)"
+          [[ "$(basename "$DMG")" =~ ^MSRewardsAssistant_${E}_(arm64|x86_64)\.dmg$ ]] || {
+            echo '::error::DMG name must carry version + CPU arch'; exit 1; }
 
       - uses: actions/upload-artifact@v4
         with:

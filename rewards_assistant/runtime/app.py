@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import gc
 import sys
 import threading
 from datetime import datetime, timedelta
@@ -23,7 +24,8 @@ from PySide6.QtWidgets import (
     QApplication, QMenu, QMessageBox, QSystemTrayIcon,
 )
 
-from rewards_assistant.core import autostart, debug_log, sync_state
+from rewards_assistant.core import (autostart, debug_log, housekeeping,
+                                    sync_state)
 from rewards_assistant.automation.activity_worker import ActivityWorker
 from rewards_assistant.core.auth import AuthManager
 from rewards_assistant.automation.claim import (CLAIM_SYNC_FALLBACK_SECONDS, CLAIM_URL, claim_ready,
@@ -157,6 +159,14 @@ class Application(QObject):
         except OSError:
             pass
         self._build_scheduler()
+        # 长期运行：启动时先清一次历史产物，之后每 24 小时再清一次并回收内存。
+        # 用独立定时器而不是塞进 30 秒的 _tick，避免高频路径上做磁盘扫描。
+        housekeeping.daily_housekeeping()
+        self._housekeeping_timer = QTimer(self)
+        self._housekeeping_timer.setInterval(24 * 60 * 60 * 1000)
+        self._housekeeping_timer.setTimerType(Qt.TimerType.VeryCoarseTimer)
+        self._housekeeping_timer.timeout.connect(self._daily_housekeeping)
+        self._housekeeping_timer.start()
         if self._sleep_day == datetime.now().date().isoformat():
             # 真正释放 QWidget / Qt 图表；保留一个极轻量的 QTimer 和单实例 IPC。
             self._log("今日任务已经完成：低内存守护中，跨天自动恢复托盘")
@@ -1083,6 +1093,30 @@ class Application(QObject):
 
     def _log(self, message: str) -> None:
         print(f"[{datetime.now():%H:%M:%S}] {message}", flush=True)
+
+    def _daily_housekeeping(self) -> None:
+        """每天一次：删旧日志/导出包/浏览器快照 + 回收空闲内存。
+
+        运行几周后最大的内存占用来自：已结束但没被回收的 QThread 引用、
+        Qt 的位图缓存，以及 Python 里跨天累积的临时对象。这里显式收口，
+        日志与 zip 的磁盘上限由 housekeeping / debug_log 各自保证。
+        """
+        removed = housekeeping.daily_housekeeping()
+        # 完成的 worker 本应由 _forget_worker 移除；这里兜底，防止异常路径
+        # 泄漏 QThread 对象。正在运行的线程一律保留。
+        self._workers[:] = [w for w in self._workers
+                            if not hasattr(w, "isRunning") or w.isRunning()]
+        try:
+            from PySide6.QtGui import QPixmapCache
+
+            QPixmapCache.clear()
+        except Exception:
+            pass
+        gc.collect()
+        debug_log.info("housekeeping", "每日资源回收完成",
+                       logs=removed["logs"], exports=removed["exports"],
+                       profiles=removed["profiles"],
+                       workers=len(self._workers))
 
     def _forget_worker(self, worker) -> None:
         if worker in self._workers:

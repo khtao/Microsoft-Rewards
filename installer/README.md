@@ -1,6 +1,6 @@
 # Windows 安装包（Inno Setup，2.4）
 
-`MSRewardsAssistantSetup.exe` 由 [Inno Setup](https://jrsoftware.org/isinfo.php) 生成，是一个**自带图形安装向导**的单文件 exe：双击 → 向导 → 自动装完。它自动创建桌面图标、开始菜单程序组、卸载程序、卸载注册项（「设置 → 应用」可见），不联网、不需要同目录任何其他文件。版本号与 `config.APP_VERSION` 一致，当前为 **2.4**。
+`MSRewardsAssistant_<版本>_<架构>_Setup.exe` 由 [Inno Setup](https://jrsoftware.org/isinfo.php) 生成，是一个**自带图形安装向导**的单文件 exe：双击 → 向导 → 自动装完。它自动创建桌面图标、开始菜单程序组、卸载程序、卸载注册项（「设置 → 应用」可见），不联网、不需要同目录任何其他文件。版本号与 `config.APP_VERSION` 一致，当前为 **2.4**。
 
 这一版的安装体验做了四件事：
 
@@ -14,7 +14,7 @@
 ## 依赖边界
 
 - **构建机**：需要安装 **Inno Setup 6.5+（或 7.x）**，免费，从 <https://jrsoftware.org/isdl.php> 下载，装一次即可。它只在**打包时**使用。
-- **最终用户机器**：`MSRewardsAssistantSetup.exe` 单文件，**零依赖** —— 不需要 Inno Setup、.NET、VC++ 运行库、Python，也不需要同目录其他文件。
+- **最终用户机器**：`MSRewardsAssistant_<版本>_<架构>_Setup.exe` 单文件，**零依赖** —— 不需要 Inno Setup、.NET、VC++ 运行库、Python，也不需要同目录其他文件。
 - **项目**：不新增任何 Python 包，`requirements.txt` / `requirements-build.txt` 不变。
 
 生成的 exe 是 Windows 原生 PE，向导文字来自官方 Unicode 语言文件，构建脚本保持纯 ASCII + CRLF、不调用 `chcp`，项目路径含中文或空格也不影响构建。
@@ -55,7 +55,7 @@ installer\build_inno.bat
 2. 检查 `installer\setup.iss`、`assets\icons\app.ico`、`dist\MSRewardsAssistant\MSRewardsAssistant.exe`；缺 dist 就自动调用原有的 `build_windows.bat`。
 3. 检测 `ChineseSimplified.isl` 与两个自定义 `.isl`，决定「中英跟随系统」还是「纯英文」向导。
 4. 运行 `ISCC` 编译 `setup.iss`，输出到项目根。
-5. 校验 `MSRewardsAssistantSetup.exe` 确实生成且大小正常。
+5. 校验 `MSRewardsAssistant_<版本>_<架构>_Setup.exe` 确实生成且大小正常。
 
 之后**只分发这一个 exe**。
 
@@ -135,14 +135,14 @@ installer\build_inno.bat "D:\Tools\ISCC.exe"    手动指定编译器路径
 Inno Setup 生成的 exe 自带这套标准参数：
 
 ```
-MSRewardsAssistantSetup.exe /VERYSILENT /SP- /CURRENTUSER   静默装到当前用户（推荐，抑制安装模式对话框）
-MSRewardsAssistantSetup.exe /VERYSILENT /SP- /ALLUSERS     静默为所有用户安装（需管理员权限，触发 UAC）
-MSRewardsAssistantSetup.exe /LANG=english                 临时强制英文向导（也可 /LANG=chinesesimplified）
-MSRewardsAssistantSetup.exe /SILENT                       显示进度条、无交互
-MSRewardsAssistantSetup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-   完整静默
-MSRewardsAssistantSetup.exe /VERYSILENT /TASKS=""         静默安装但不建桌面图标
-MSRewardsAssistantSetup.exe /LOG="C:\mra_setup.log"     写安装日志
-MSRewardsAssistantSetup.exe /NORESTART /NOCANCEL        无人值守常用组合
+MSRewardsAssistant_2.4_x64_Setup.exe /VERYSILENT /SP- /CURRENTUSER   静默装到当前用户（推荐，抑制安装模式对话框）
+MSRewardsAssistant_2.4_x64_Setup.exe /VERYSILENT /SP- /ALLUSERS     静默为所有用户安装（需管理员权限，触发 UAC）
+MSRewardsAssistant_2.4_x64_Setup.exe /LANG=english                 临时强制英文向导（也可 /LANG=chinesesimplified）
+MSRewardsAssistant_2.4_x64_Setup.exe /SILENT                       显示进度条、无交互
+MSRewardsAssistant_2.4_x64_Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-   完整静默
+MSRewardsAssistant_2.4_x64_Setup.exe /VERYSILENT /TASKS=""         静默安装但不建桌面图标
+MSRewardsAssistant_2.4_x64_Setup.exe /LOG="C:\mra_setup.log"     写安装日志
+MSRewardsAssistant_2.4_x64_Setup.exe /NORESTART /NOCANCEL        无人值守常用组合
 ```
 
 `/VERYSILENT` 单独用仍可能弹「This will install...」启动提示，无人值守时务必带 `/SP-`。启用 `PrivilegesRequiredOverridesAllowed=dialog` 后，静默安装**不弹**安装模式对话框、默认按当前用户安装；显式传 `/CURRENTUSER` 或 `/ALLUSERS` 可完全确定模式，`/LANG=` 可临时覆盖跟随系统的语言。`[Run]` 的 `skipifsilent` 保证 `/SILENT` `/VERYSILENT` 不会启动主程序。退出码 **0 才是成功**，其余都算失败。
@@ -155,12 +155,12 @@ MSRewardsAssistantSetup.exe /NORESTART /NOCANCEL        无人值守常用组合
 
 ## 验证安装包能在干净系统运行
 
-**别在开发机上测** —— 开发机自带 Python、Inno Setup、VC++ 运行库，会掩盖缺失依赖。要用虚拟机快照 / Windows Sandbox / 干净的标准用户环境，只拷 `MSRewardsAssistantSetup.exe`（加验证脚本），断网、非管理员、`Unblock-File` 解除 Web 锁定。
+**别在开发机上测** —— 开发机自带 Python、Inno Setup、VC++ 运行库，会掩盖缺失依赖。要用虚拟机快照 / Windows Sandbox / 干净的标准用户环境，只拷 `MSRewardsAssistant_<版本>_<架构>_Setup.exe`（加验证脚本），断网、非管理员、`Unblock-File` 解除 Web 锁定。
 
 最快的一条命令（干净机 PowerShell）：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -NoProfile -File .\verify_setup.ps1 -Mode Full -SetupExe .\MSRewardsAssistantSetup.exe -Manifest .\dist_manifest.json
+powershell -ExecutionPolicy Bypass -NoProfile -File .\verify_setup.ps1 -Mode Full -SetupExe .\MSRewardsAssistant_2.4_x64_Setup.exe -Manifest .\dist_manifest.json
 ```
 
 它自动跑：干净基线 → 静默安装（查退出码 0）→ 目录树/关键 DLL/快捷方式/HKCU 卸载项/逐文件 SHA256/启动 5 秒 → **写数据标记后二次静默安装（验证旧版先卸载、数据保留、不留两套）** → 静默卸载 → 程序与图标全清、用户数据保留。全部通过才打印 `VERIFICATION PASSED`。

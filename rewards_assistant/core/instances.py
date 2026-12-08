@@ -35,7 +35,8 @@ from rewards_assistant.core import autostart
 from rewards_assistant.core.config import (
     DEFAULT_INSTANCE, INSTANCE_META, autostart_name, instance_home,
     instance_id, instance_label, instance_meta_path, instances_root,
-    normalize_instance_id, preferred_default_id, set_preferred_default,
+    atomic_write_json, normalize_instance_id, preferred_default_id,
+    set_preferred_default,
     single_instance_key, window_title,
 )
 
@@ -55,12 +56,7 @@ def _read_meta(ident: str) -> dict:
 
 def _write_meta(ident: str, meta: dict) -> None:
     """原子写：启动器可能在另一个进程同时扫描这个文件。"""
-    home = instance_home(ident)
-    home.mkdir(parents=True, exist_ok=True)   # 新建账号补 meta 时目录可能刚建
-    tmp = home / (INSTANCE_META + ".tmp")
-    tmp.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n",
-                   encoding="utf-8")
-    tmp.replace(home / INSTANCE_META)
+    atomic_write_json(instance_home(ident) / INSTANCE_META, meta)
 
 
 def ensure_current_meta(ident: str | None = None) -> Dict[str, object]:
@@ -337,13 +333,6 @@ def launch_instance(ident: str, minimized: bool = False,
         return True
     except OSError:
         return False
-
-
-def create_and_launch(lang: str = "zh") -> Dict[str, object]:
-    """界面「新建并打开」一键动作：建账号 → 起独立进程。"""
-    entry = create_instance(lang=lang)
-    entry["launched"] = launch_instance(str(entry["id"]))
-    return entry
 
 
 def set_default_instance(ident: str) -> Dict[str, object]:

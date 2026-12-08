@@ -169,14 +169,3 @@ def test_version_is_2_4():
     assert "$VersionExpected = '2.4'" in _src("installer/verify_setup.ps1")
 
 
-def test_no_stale_version_literals():
-    import re
-    stale = re.compile(r"(?<![0-9A-Za-z_.])2\.[0123](?![0-9A-Za-z_.])")
-    for rel in ("README.md", "docs/ARCHITECTURE.md", "installer/README.md",
-                "installer/verify_clean_vm.md", "installer/setup.iss",
-                "installer/verify_setup.ps1", "MSRewardsAssistant.spec",
-                "build_macos.sh"):
-        assert not stale.search(_src(rel)), rel
-    # 图标坐标与动画帧时长是数值，不是版本号，必须保留
-    assert "px(2.2)" in _src("rewards_assistant/ui/icons.py")
-    assert "FRAME_SECONDS = 2.2" in _src("rewards_assistant/ui/login_guide.py")

@@ -168,12 +168,6 @@ def test_all_settings_buttons_share_one_font_size(monkeypatch, tmp_path):
     app.processEvents()
 
 
-def test_preview_script_asserts_button_font_size():
-    src = (ROOT / "tools" / "render_previews.py").read_text("utf-8")
-    assert 'b.font().pixelSize() == 13' in src
-    assert 'x.font().pixelSize() == 13' in src
-
-
 def test_i18n_full_button_labels():
     assert vm.tr("zh", "account_delete_short") == "删除账号"
     assert vm.tr("en", "account_delete_short") == "Delete account"

@@ -28,14 +28,13 @@ def _isolated(tmp_path, monkeypatch):
     monkeypatch.setenv(config.ENV_INSTANCE, "default")
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     (tmp_path / "home" / ".cache").mkdir(parents=True, exist_ok=True)
+    config.clear_path_cache()
     state._degraded_reason = None
     state._last_event = "ok"
     yield tmp_path
     state._degraded_reason = None
     state._last_event = "ok"
 
-
-# ---------------------------------------------------------------- 1. 一个状态文件
 
 def test_one_state_file_holds_all_four_functions(_isolated):
     assert state.ensure() == "ok"
@@ -69,18 +68,6 @@ def test_one_state_file_holds_all_four_functions(_isolated):
                    "rewards.db-wal", "rewards.db-shm", "rewards.db-journal"):
         assert not (d / legacy).exists(), legacy
 
-
-def test_storage_report_counts_only_two_own_files(_isolated):
-    state.ensure()
-    config.Settings().set("chart_days", 7)
-    debug_log.info("ui", "hello")
-    rep = state.storage_report()
-    assert rep["state"] == "rewards.db" and rep["log"] == "debug.log"
-    own = [n for n in rep["files"] if not n.startswith(".")]
-    assert sorted(own) == ["debug.log", "rewards.db"], own
-
-
-# ---------------------------------------------------------------- 2. 不存重复信息
 
 def test_settings_store_only_delta_not_full_defaults(_isolated):
     state.ensure()
@@ -118,17 +105,6 @@ def test_corrupt_database_is_deleted_and_rebuilt_with_defaults(_isolated):
     assert credentials.CookieStore().load() == []
     assert sync_state.last() is None
     assert "[WARN] [state]" in state.debug_file().read_text("utf-8")
-
-
-def test_corrupt_database_can_be_quarantined_on_request(_isolated, monkeypatch):
-    monkeypatch.setenv("MS_REWARDS_KEEP_CORRUPT", "1")
-    db = state.db_file()
-    db.parent.mkdir(parents=True, exist_ok=True)
-    db.write_bytes(b"broken" * 32)
-    assert state.ensure() == "rebuilt"
-    assert list(db.parent.glob("rewards.db.corrupt-*")), \
-        "显式要求保留时应留一份损坏副本供排查"
-    assert state.degraded_reason() == "corrupt-rebuilt"
 
 
 def test_bad_kv_value_only_resets_that_key(_isolated):

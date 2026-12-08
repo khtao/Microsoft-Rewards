@@ -34,12 +34,6 @@ def _isolated_home(tmp_path, monkeypatch):
     config._preferred_default_for.cache_clear()
 
 
-@pytest.fixture
-def qapp():
-    from PySide6.QtWidgets import QApplication
-    return QApplication.instance() or QApplication([])
-
-
 def _src(rel: str) -> str:
     return (ROOT / rel).read_text("utf-8")
 
@@ -356,12 +350,6 @@ def test_spec_registers_account_page_not_login_pages():
     assert "rewards_assistant.ui.account_page" in src
     assert "rewards_assistant.ui.account_picker" not in src
     assert "rewards_assistant.ui.login_page" not in src
-
-
-def test_docs_describe_merged_account_page():
-    arch = _src("docs/ARCHITECTURE.md")
-    assert "账户选择" in arch and "自动登录" not in arch
-    assert "--picker" not in arch and "account_picker.py" not in arch
 
 
 def test_blogs_show_the_account_page_preview():

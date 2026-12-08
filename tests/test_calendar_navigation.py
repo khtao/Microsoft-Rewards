@@ -15,7 +15,7 @@ import pytest  # noqa: E402
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
+from PySide6.QtWidgets import QLabel  # noqa: E402
 
 from rewards_assistant.ui import viewmodel as vm  # noqa: E402
 from rewards_assistant.ui.widgets import CalendarNav  # noqa: E402
@@ -30,11 +30,6 @@ ROWS = [
     {"day": "2027-01-05", "points_earned": 10},     # 更远的未来
 ]
 EXPECTED = ["2026-09", "2026-10", "2026-11"]
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 class _FrozenDatetime(datetime):

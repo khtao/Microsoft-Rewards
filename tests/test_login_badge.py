@@ -18,18 +18,12 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QSize  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from rewards_assistant.ui.icons import login_badge_pixmap  # noqa: E402
 from rewards_assistant.ui import main_window as mw  # noqa: E402
 from rewards_assistant.ui import theme  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 @pytest.fixture

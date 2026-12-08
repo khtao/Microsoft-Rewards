@@ -131,10 +131,6 @@ def degraded() -> bool:
     return _degraded_reason is not None
 
 
-def degraded_reason() -> Optional[str]:
-    return _degraded_reason
-
-
 def last_event() -> str:
     return _last_event
 
@@ -416,12 +412,3 @@ def migrate_legacy() -> dict[str, bool]:
     return out
 
 
-def storage_report() -> dict:
-    """给诊断/测试用：当前实例常态下应该只有两个自有文件。"""
-    from rewards_assistant.core.config import data_dir
-    d = Path(data_dir())
-    own = sorted(x.name for x in d.iterdir() if x.is_file()
-                 and not x.name.startswith("."))
-    return {"dir": str(d), "files": own, "state": db_file().name,
-            "log": debug_file().name, "event": _last_event,
-            "degraded": _degraded_reason, "kv_keys": kv_keys()}

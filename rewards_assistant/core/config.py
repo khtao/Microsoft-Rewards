@@ -99,7 +99,10 @@ def preferred_default_id() -> str:
     return _preferred_default_for(str(base_data_dir()))
 
 
-def _atomic_meta(path: Path, meta: dict) -> None:
+def atomic_write_json(path: Path, meta: dict) -> None:
+    """原子写 JSON 元数据：config 与 instances 共用，避免两份重复实现。"""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n",
                    encoding="utf-8")
@@ -129,7 +132,7 @@ def set_preferred_default(ident) -> str:
             meta[DEFAULT_META_FLAG] = True
         else:
             meta.pop(DEFAULT_META_FLAG, None)
-        _atomic_meta(d / INSTANCE_META, meta)
+        atomic_write_json(d / INSTANCE_META, meta)
     _preferred_default_for.cache_clear()
     return name
 

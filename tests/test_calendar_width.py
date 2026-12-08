@@ -18,7 +18,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6")
 
-from PySide6.QtWidgets import (QApplication, QSizePolicy, QVBoxLayout,  # noqa: E402
+from PySide6.QtWidgets import (QSizePolicy, QVBoxLayout,  # noqa: E402
                                QWidget)
 
 from rewards_assistant.ui import theme  # noqa: E402
@@ -26,11 +26,6 @@ from rewards_assistant.ui.viewmodel import calendar_summary  # noqa: E402
 from rewards_assistant.ui.widgets import CalendarCell, CalendarGrid  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 @pytest.fixture

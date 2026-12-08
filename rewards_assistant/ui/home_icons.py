@@ -157,20 +157,6 @@ def check_circle_pixmap(size: int, color: str,
     return _finish(p, pm)
 
 
-def status_check_pixmap(size: int, color: str,
-                        *, dot: bool = False) -> QPixmap:
-    """圆环下状态行：完成态是实心圆 + 白勾，其余状态是小实心圆点。"""
-    if dot:
-        pm, p, s = _canvas(size)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(color))
-        r = 4.2 * s
-        c = 16.0 * s
-        p.drawEllipse(QRectF(c - r, c - r, 2 * r, 2 * r))
-        return _finish(p, pm)
-    return check_circle_pixmap(size, color)
-
-
 def icon_colors() -> dict:
     """主界面图标取色；每一项都随主题切换。
 

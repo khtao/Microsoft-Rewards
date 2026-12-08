@@ -31,12 +31,6 @@ from rewards_assistant.core.session import PageResult
 from rewards_assistant.ui.widgets import StatCard
 
 
-@pytest.fixture(scope="module")
-def qapp():
-    app = QApplication.instance() or QApplication([])
-    return app
-
-
 class FakeStore:
     """只实现 claim 层用到的 load()。"""
 

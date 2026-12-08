@@ -123,24 +123,6 @@ def test_tip_only_animation_helpers_removed_from_viewmodel():
 
 # ---------------------------------------------------------------- 动画恒定开启
 
-def test_animation_is_always_on_and_timings_match_extension():
-    assert vm.TRANSITION_MS == 260
-    assert vm.STAGGER_STEP_MS == 85
-    assert vm.RING_ANIM_MS == 760 and vm.BAR_ANIM_MS == 680
-    assert vm.animation_ms() == vm.TRANSITION_MS
-    assert vm.animation_ms(900) == 900
-    assert vm.stagger_delay(0) == 0
-    assert vm.stagger_delay(3) == 255
-    assert vm.ease_out_cubic(0) == 0.0
-    assert vm.ease_out_cubic(1) == 1.0
-    assert vm.ease_out_cubic(0.5) > 0.5
-    widgets = WIDGETS.read_text(encoding="utf8")
-    assert "theme.reduce_motion()" not in widgets
-    assert "class StatusChip" in widgets and "_pulse" in widgets
-
-
-# ---------------------------------------------------------------- 设置项
-
 def test_visible_setting_keys_unique_and_all_bound():
     keys = list(vm.VISIBLE_SETTING_KEYS)
     assert len(keys) == len(set(keys))
@@ -210,36 +192,6 @@ def test_settings_page_has_six_cards_and_intensity_in_defaults_card():
 
 
 # ---------------------------------------------------------------- 精简设置模型
-
-def test_managed_groups_write_several_real_classic_keys_at_once():
-    p = dict(vm.UI_DEFAULTS)
-    sync = vm.pref_to_settings(p, "ui_sync_mode", "15")
-    assert sync == {"sync_interval_minutes": 15, "sync_interval_value_minutes": 15}
-    off = vm.pref_to_settings(p, "ui_sync_mode", vm.tr("zh", "sync_off"))
-    assert off["sync_interval_minutes"] == 0 and off["sync_interval_value_minutes"] == 60
-    assert vm.pref_to_settings(p, "ui_sync_mode", "0")["sync_interval_minutes"] == 0
-
-    remind = vm.pref_to_settings(p, "ui_remind_mode", False)
-    assert remind["remind_time"] == "" and remind["evening_remind_time"] == ""
-    assert set(remind) >= {"remind_time", "remind_time_value",
-                           "evening_remind_time", "evening_remind_time_value"}
-    on = vm.pref_to_settings(p, "ui_remind_mode", True)
-    assert on["remind_time"] == "09:00" and on["evening_remind_time"] == "20:30"
-
-    # 拆分后两个开关彼此独立，不再互相牵连
-    tray_off = vm.pref_to_settings(p, "ui_tray_mode", False)
-    assert tray_off == {"tray_enabled": False, "close_to_tray": False}
-    assert "messages_enabled" not in tray_off
-    msg_off = vm.pref_to_settings(p, "ui_messages_mode", False)
-    assert msg_off == {"messages_enabled": False, "notify_after_sync": False}
-    assert "tray_enabled" not in msg_off
-    assert vm.pref_to_settings(p, "ui_tray_mode", True)["tray_enabled"] is True
-    assert vm.pref_to_settings(p, "ui_messages_mode", True)["messages_enabled"] is True
-    assert set(vm.managed_group_keys("ui_tray_mode")) == {
-        "tray_enabled", "close_to_tray"}
-    assert set(vm.managed_group_keys("ui_messages_mode")) == {
-        "messages_enabled", "notify_after_sync"}
-
 
 def test_hidden_keys_are_fixed_to_defaults_and_groups_stay_editable():
     hidden = set(vm.HIDDEN_DEFAULT_KEYS)

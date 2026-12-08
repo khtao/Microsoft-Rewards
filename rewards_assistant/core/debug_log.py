@@ -28,6 +28,11 @@ from typing import Any, Optional
 from rewards_assistant.core.config import data_dir
 
 DEBUG_LOG_NAME = "debug.log"
+# 长期运行保护：单份日志到 2 MiB 就轮转，最多留 3 份历史；导出时只读最后
+# 2 MiB，绝不把无限增长的文件整体读进内存。
+MAX_LOG_BYTES = 2 * 1024 * 1024
+MAX_LOG_BACKUPS = 3
+MAX_LOG_READ_BYTES = 2 * 1024 * 1024
 _ENABLED: Optional[bool] = None
 _redact_fn = None                 # session.redact 延迟解析后缓存，避免每条日志查 import
 _dir_ready: set[str] = set()      # 已确认存在的日志目录
@@ -124,6 +129,64 @@ def format_record(level: str, source: str, message: str, *,
     return line
 
 
+def _backups(path: Path) -> list[Path]:
+    return [Path(f"{path}.{i}") for i in range(1, MAX_LOG_BACKUPS + 1)]
+
+
+def _rotate(path: Path) -> None:
+    """超出上限时把当前日志往后挪一位，最旧一份丢弃，然后截断重写。"""
+    try:
+        old = _backups(path)
+        for src, dst in zip(reversed(old[:-1]), reversed(old[1:])):
+            if src.exists():
+                os.replace(src, dst)
+        if path.exists():
+            os.replace(path, old[0])
+        path.write_text("", encoding="utf-8")
+    except OSError:
+        pass                                   # 轮转失败不影响继续写日志
+
+
+def prune_log_files() -> int:
+    """删掉超出保留份数的历史日志；返回删除个数。"""
+    path = debug_log_path()
+    removed = 0
+    try:
+        files = sorted(path.parent.glob(DEBUG_LOG_NAME + ".*"),
+                       key=lambda p: p.stat().st_mtime, reverse=True)
+    except OSError:
+        return 0
+    keep = {str(p) for p in _backups(path)}
+    for p in files:
+        if str(p) in keep:
+            continue
+        try:
+            p.unlink()
+            removed += 1
+        except OSError:
+            pass
+    return removed
+
+
+def read_recent_text(max_bytes: int = MAX_LOG_READ_BYTES) -> str:
+    """只读日志尾部，避免长期运行后把整份文件加载进内存。"""
+    path = debug_log_path()
+    try:
+        size = path.stat().st_size
+        with path.open("rb") as f:
+            if size > max_bytes:
+                f.seek(size - max_bytes)
+                data = f.read()
+                # 丢掉首尾不完整的行，保证视图按整行解析
+                lines = data.splitlines(keepends=True)[1:]
+                data = b"".join(lines)
+            else:
+                data = f.read()
+        return data.decode("utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
 def _append(path: Path, lines: list[str]) -> None:
     try:
         key = str(path.parent)
@@ -131,8 +194,14 @@ def _append(path: Path, lines: list[str]) -> None:
             path.parent.mkdir(parents=True, exist_ok=True)
             _dir_ready.add(key)
         text = lines[0] if len(lines) == 1 else "\n".join(lines)
-        with path.open("a", encoding="utf-8") as f:
-            f.write(text + "\n")
+        payload = (text + "\n").encode("utf-8")
+        try:
+            if path.stat().st_size + len(payload) > MAX_LOG_BYTES:
+                _rotate(path)
+        except OSError:
+            pass
+        with path.open("ab") as f:
+            f.write(payload)
     except OSError:
         _dir_ready.discard(str(path.parent))   # 目录可能被删，下次重试
         pass                                   # 日志失败绝不影响业务

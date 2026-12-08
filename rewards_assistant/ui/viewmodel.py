@@ -731,35 +731,10 @@ def progress_fill(percent: int, width: int) -> int:
     return max(min(4, w), int(round(w * p / 100)))
 
 
-def animation_ms(base_ms: int = TRANSITION_MS) -> int:
-    """动画时长恒定开启，不再有「减少动画」开关。"""
-    return int(base_ms)
-
-
 def stagger_delay(index: int) -> int:
     return int(index) * STAGGER_STEP_MS
 
 
-def ease_out_cubic(t: float) -> float:
-    t = max(0.0, min(1.0, float(t)))
-    return 1.0 - (1.0 - t) ** 3
-
-
-# ---------------------------------------------------------------- 设置项精简
-#
-# 不常改或不推荐改的项目（拟人强度、搜索轮数、关键词、热搜来源、趋势图
-# 天数、日志开关、同步间隔数值、早晚提醒各自的时间、后台开关等）一律由
-# defaults_patch() 写成推荐默认值，不单独提供控件。
-#
-# 能统一管理的合并成一个控件（一次写齐一组经典键）：
-#   自动同步   = 开关 + 间隔（关 / 15 / 30 / 60 分钟）
-#   任务提醒   = 早间 + 晚间（含 HH:MM）
-#   托盘运行（图标 + 关闭窗口隐藏）/ 消息通知（关闭后只保留严重错误提醒）
-#   两项各自独立。休眠保持关闭，属不推荐改动项。
-#
-# 可见控件 11 个键，每个都真实生效；动画恒定开启，不提供「减少动画」开关。
-
-# 兼容常量：既有配置里的控件键，界面不再显示；保留供配置读取与回归测试。
 SWITCH_KEYS: Sequence[str] = (
     "ui_notify_after_sync",
     "ui_silent_all_done",
@@ -786,27 +761,6 @@ VISIBLE_SETTING_KEYS: Sequence[str] = (
 HIDDEN_DEFAULT_KEYS: Sequence[str] = tuple(
     k for k in UI_DEFAULTS if k not in VISIBLE_SETTING_KEYS)
 
-
-def managed_group_keys(key: str) -> Sequence[str]:
-    """供测试/文档：组键实际会写哪些经典键。"""
-    p = dict(UI_DEFAULTS)
-    return tuple(pref_to_settings(p, key, p[key]).keys())
-
-
-# ---------------------------------------------------------------- 拟人搜索默认设置
-#
-# 设置页底部只展示 5 个拟人搜索参数（搜索轮数 / 单轮耗时 / 回车提交 / 结果点击 /
-# 滚动屏数），且**不再单独可调**：全部由「拟人强度 低 / 中 / 高」
-# 统一控制。其中「搜索轮数」显示为「至多 N 轮，根据任务进度，目前搜索 M 轮」：
-# N 是档位的最多次数，M = min(剩余积分÷3 向上取整, N)，由
-# pending.planned_rounds() 按官方快照算出、执行链路同源取小。除此之外没有
-# 全局硬顶、会员等级封顶或「至少 1 轮」保底。
-# 这一个控件统一控制。切换强度时 pref_to_settings() 一次性把整组参数写进经典
-# ``search_panel``，经典 SearchPanel._collect() 再把它们透传给
-# api.run_human_search()，所以显示值就是真实执行值，不是摆设。
-#
-# 中档取值与 api.run_human_search() 签名默认逐项一致（单测会核对）；低档更轻快，
-# 高档更慢、抖动更大。level 同时驱动 human.PROFILES 的 1 / 2 / 3 级拟人行为。
 
 INTENSITY_PARAM_KEYS: Sequence[str] = (
     "repeat", "level", "round_seconds", "max_round_seconds",

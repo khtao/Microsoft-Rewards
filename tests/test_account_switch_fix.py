@@ -37,12 +37,6 @@ def _isolated_home(tmp_path, monkeypatch):
     config._preferred_default_for.cache_clear()
 
 
-@pytest.fixture
-def qapp():
-    from PySide6.QtWidgets import QApplication
-    return QApplication.instance() or QApplication([])
-
-
 def _src(rel: str) -> str:
     return (ROOT / rel).read_text(encoding="utf-8")
 

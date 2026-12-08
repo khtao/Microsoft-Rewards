@@ -24,7 +24,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QSize  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLabel, QPushButton  # noqa: E402
+from PySide6.QtWidgets import QLabel, QPushButton  # noqa: E402
 
 from rewards_assistant.runtime import app as app_mod; from rewards_assistant.automation import claim; from rewards_assistant.core import debug_log # noqa: E402
 from rewards_assistant.core import config # noqa: E402
@@ -37,11 +37,6 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def src(rel: str) -> str:
     return (ROOT / rel).read_text("utf-8")
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 # ---------------------------------------------------------------- 1. 顶栏图标
