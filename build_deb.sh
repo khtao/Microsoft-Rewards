@@ -29,7 +29,7 @@ if [[ ! -f "$DIST/_internal/assets/icons/app.svg" && ! -f "$DIST/assets/icons/ap
   exit 1
 fi
 VERSION="$(PYTHONPATH="$ROOT" python3 - <<'PY'
-from rewards_assistant.config import APP_VERSION
+from rewards_assistant.core.config import APP_VERSION
 print(APP_VERSION)
 PY
 )"

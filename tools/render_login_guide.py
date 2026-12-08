@@ -7,8 +7,8 @@
 
 * ``login_flow.gif``        —— 5 帧循环演示（真正的 GIF 动图，可放进文档）
 * ``login_flow.png``        —— 动图首帧静态海报
-* ``account_picker.png``    —— QQ 风格账号选择页（上方复用同一套动画）
-* ``account_picker_dark.png`` —— 深色主题下的账号选择页
+* ``account_page.png``      —— 合并进主界面的账户选择 / 创建页
+* ``account_page_dark.png`` —— 深色主题下的同一页
 * ``login_dialog.png``      —— 浏览器会话登录对话框（浅色）
 * ``login_dialog_dark.png`` —— 深色主题下的同一对话框
 
@@ -37,7 +37,7 @@ from PIL import Image  # noqa: E402
 from rewards_assistant.ui.login_guide import (  # noqa: E402
     FRAME_COUNT, render_frame_image,
 )
-from rewards_assistant.ui.modern import theme  # noqa: E402
+from rewards_assistant.ui import theme  # noqa: E402
 
 OUT = ROOT / "docs" / "previews"
 OUT.mkdir(parents=True, exist_ok=True)
@@ -76,7 +76,7 @@ def export_gif(pal: dict) -> None:
 def export_dialog(app: QApplication, scheme: str,
                   name: str = "", sync_result=None) -> None:
     """导出一张对话框预览；``sync_result`` 可复现已登录 / 失败的状态行。"""
-    from rewards_assistant import sync_state
+    from rewards_assistant.core import sync_state
     from rewards_assistant.ui.login_dialog import LoginDialog
 
     theme.set_scheme(scheme)
@@ -99,26 +99,55 @@ def export_dialog(app: QApplication, scheme: str,
     sync_state.clear()
 
 
-def export_picker(app: QApplication, scheme: str) -> None:
-    """QQ 风格账号选择页：上方是同一套 5 帧动画的实时 Qt 绘制。"""
-    from rewards_assistant import config, instances
-    from rewards_assistant.ui.account_picker import AccountPickerDialog
+def export_account_page(app: QApplication, scheme: str) -> None:
+    """合并进主界面的账户选择 / 创建页（浅色 / 深色两套）。"""
+    from PySide6.QtWidgets import QVBoxLayout, QWidget
+
+    from rewards_assistant.core import config, instances
+    from rewards_assistant.ui.account_page import AccountPage
+
+    import sqlite3
+    from datetime import date
 
     config.clear_path_cache()
     instances.ensure_current_meta()
     if not any(str(e["id"]) != "default" for e in instances.list_instances()):
-        instances.create_instance("小毛桃", "zh")
+        instances.create_instance("小毛桃", "zh", icon="leaf", color="green")
+    # 预览用示例积分：只读打开每个账号自己的库，不影响真实数据目录
+    demo = (("default", 27091, 92), ("acct-2", 6420, 18))
+    for ident, available, today in demo:
+        db = config.instance_home(ident) / "rewards.db"
+        conn = sqlite3.connect(db)
+        conn.execute("CREATE TABLE IF NOT EXISTS daily ("
+                     "day TEXT PRIMARY KEY, points_earned INTEGER DEFAULT 0, "
+                     "available_points INTEGER DEFAULT 0, "
+                     "available_synced_at TEXT, today_points INTEGER)")
+        conn.execute(
+            "INSERT OR REPLACE INTO daily(day, points_earned, available_points, "
+            "available_synced_at, today_points) VALUES(?,?,?,?,?)",
+            (date.today().isoformat(), today, available, "preview", today))
+        conn.commit()
+        conn.close()
     theme.set_scheme(scheme)
-    dlg = AccountPickerDialog(current_id="default")
-    dlg.guide.freeze(1, 0.45)
-    dlg.show()
+    host = QWidget()
+    host.setObjectName("modernRoot")
+    lay = QVBoxLayout(host)
+    lay.setContentsMargins(0, 0, 0, 0)
+    page = AccountPage()
+    page.setFixedWidth(560)
+    lay.addWidget(page)
+    host.setStyleSheet(theme.stylesheet())
+    host.resize(560, 770)
+    host.show()
     app.processEvents()
-    name = ("account_picker_dark.png" if scheme == "dark"
-            else "account_picker.png")
+    page.refresh()
+    app.processEvents()
+    name = ("account_page_dark.png" if scheme == "dark"
+            else "account_page.png")
     path = OUT / name
-    dlg.grab().save(str(path))
-    print(f"  {name}: {dlg.width()}x{dlg.height()}, {path.stat().st_size:,} bytes")
-    dlg.close()
+    page.grab().save(str(path))
+    print(f"  {name}: {page.width()}x{page.height()}, {path.stat().st_size:,} bytes")
+    host.close()
     app.processEvents()
 
 
@@ -126,8 +155,8 @@ def main() -> int:
     app = QApplication.instance() or QApplication([])
     theme.set_scheme("light")
     export_gif(theme.current())
-    export_picker(app, "light")
-    export_picker(app, "dark")
+    export_account_page(app, "light")
+    export_account_page(app, "dark")
     export_dialog(app, "light")
     export_dialog(app, "dark")
     # 主界面已「已登录」时，登录页显示的最近同步时间与绿色加粗状态行

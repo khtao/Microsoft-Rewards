@@ -1,4 +1,4 @@
-# 架构说明（2.3）
+# 架构说明（2.4）
 
 面向维护者的简要说明，描述当前版本的分层、数据流与设计约束。简介与安装说明见 [README.md](../README.md)。
 
@@ -6,24 +6,33 @@
 
 ```mermaid
 flowchart TD
-    UI["ui/modern · 唯一 Qt Widgets 界面"] --> APP["app.Application · 控制器"]
+    UI["ui · 唯一 Qt Widgets 界面"] --> APP["runtime/app.py · Application 控制器"]
     TRAY["托盘 / 定时调度"] --> APP
-    APP --> SYNC["sync.SyncWorker"]
+    APP --> SYNC["core/sync.py · SyncWorker"]
     APP --> RUN["run_pending_tasks · 经典执行链路"]
-    SYNC --> AUTH["auth.AuthManager"]
-    AUTH --> SESSION["session · 五态探测 / 只读抓取"]
-    SESSION --> CS["credentials.CookieStore · 加密凭证"]
+    SYNC --> AUTH["core/auth.py · AuthManager"]
+    AUTH --> SESSION["core/session.py · 五态探测 / 只读抓取"]
+    SESSION --> CS["core/credentials.py · CookieStore 加密凭证"]
     SESSION --> HTML["HttpFetcher · 并发 GET /dashboard + /earn"]
-    HTML --> REPORT["readonly_report · 纯函数解析"]
-    REPORT --> STORE["storage · SQLite"]
+    HTML --> REPORT["core/readonly_report.py · 纯函数解析"]
+    REPORT --> STORE["core/storage.py · SQLite"]
     STORE --> UI
     RUN --> LEGACY["ui/legacy.py · SearchRunner / SearchPanel"]
-    LEGACY --> API["api.run_human_search · 实验性浏览器链路"]
+    LEGACY --> API["automation/api.py · run_human_search 实验性浏览器链路"]
 ```
 
-- **数据与解析层**（不依赖 Qt）：`credentials` / `session` / `auth` / `readonly_report` / `rewards_client` / `storage` / `points`。
-- **桌面集成**：`sync` / `notifier` / `autostart`。
-- **界面与控制器**：`ui/modern/` + `app.py`。`--widgets` / `--classic` 只是入口别名，不存在第二套窗口。
+**目录布局**：源码按功能分进四个一级包，**包内不再有二级目录**（旧的 `ui/modern` 六个模块已上移到 `ui/`）；包根只留 `__init__.py` 与 `__main__.py`。模块之间一律用绝对导入，跨包引用写成 `from rewards_assistant.core.config import ...` 这类完整路径。
+
+| 包 | 职责 | 代表模块 |
+| --- | --- | --- |
+| `core/` | 配置、只读解析、SQLite、账户与同步状态、凭证、通知、日志（不依赖 Qt 的部分） | `config` / `storage` / `sync` / `session` / `auth` / `instances` / `debug_log` |
+| `automation/` | Edge 自动化、拟人行为、活动卡片、搜索与领取 | `browser` / `api` / `human` / `activity_click` / `activity_worker` / `claim` |
+| `ui/` | 唯一 Qt Widgets 界面、主题、控件、账户页与经典执行内核 | `main_window` / `widgets` / `theme` / `account_page` / `legacy` |
+| `runtime/` | 应用控制器、托盘调度与纯标准库启动器 | `app` / `bootstrap` |
+
+- **数据与解析层**（不依赖 Qt）：`core.credentials` / `core.session` / `core.auth` / `core.readonly_report` / `core.rewards_client` / `core.storage` / `core.points`。
+- **桌面集成**：`core.sync` / `core.notifier` / `core.autostart`。
+- **界面与控制器**：`ui/` + `runtime/app.py`。`--widgets` / `--classic` 只是入口别名，不存在第二套窗口。
 
 ## 只读同步
 
@@ -40,7 +49,7 @@ flowchart TD
 
 ## 设置映射
 
-`ui/modern/viewmodel.py` 把可见控件直接写入经典 `Settings` 键，不是另存一套界面偏好：
+`ui/viewmodel.py` 把可见控件直接写入经典 `Settings` 键，不是另存一套界面偏好：
 
 | 控件 | 写入 |
 | --- | --- |
@@ -54,7 +63,11 @@ flowchart TD
 
 ## 节奏与领取
 
-`timing.jitter()` 是全链路唯一的随机时间来源：在 `[lo, hi]` 内取样并量化到 0.001 秒。搜索轮时长与轮间隔（`api.py`）、鼠标与粘贴停顿（`human.py`）、活动卡片点击与页面稳定等待（`activity_click.py` / `activity_worker.py`）、任务页打开间隔与倒计时（`opener.py`）、领取窗口关闭轮询（`claim.py`）、自动刷新周期（`app.py`）都走它；倒计时定时器按毫秒启动，日志与状态行用 `ms_text()` 显示三位小数，报告时间戳与耗时也保留毫秒。
+`timing.jitter()` 是全链路唯一的随机时间来源：在 `[lo, hi]` 内取样并量化到 0.001 秒。搜索轮时长与轮间隔（`automation/api.py`）、鼠标与粘贴停顿（`automation/human.py`）、活动卡片点击与页面稳定等待（`automation/activity_click.py` / `automation/activity_worker.py`）、任务页打开间隔与倒计时（`automation/opener.py`）、领取窗口关闭轮询（`automation/claim.py`）、自动刷新周期（`runtime/app.py`）都走它；倒计时定时器按毫秒启动，日志与状态行用 `ms_text()` 显示三位小数，报告时间戳与耗时也保留毫秒。
+
+**有未完成卡片时先静置**：`ActivityWorker` 拿到 `page` 后，若 `tasks` 非空（每日活动 / 日常任务未完成），先经 `jitter(8, 10)` 取一个 8~10 秒的随机等待，期间不产生任何鼠标事件；等待走 `self._stop.wait()`，点「停止」可立刻打断。等待结束才 `open_rewards_panel()` 与逐项点击，避免「浏览器刚出现就立刻点卡片」以及侧栏 iframe 尚未稳定时的误点。
+
+**所有鼠标移动都带噪声**：`human.Human(level=...)` 的 `PROFILES[1/2/3]`（低 / 中 / 高）统一控制贝塞尔轨迹采样点数、每步间隔、过冲概率、点击前确认停顿与按下时长。`ActivityWorker` 从设置里的 `search_panel.level` 读档位，构造**同一个** Human 实例贯穿整轮：侧栏入口用 `human_click()`，活动卡片用 `human_click_box()`，两次移动之间靠 `self.cursor` 接续，不会每次从窗口角落瞬移。旧的 `page.mouse.move(x, y, steps=...)` 直线路径与 `locator.click()` 已不再用于卡片链路；该档位同时驱动后续 `api.run_human_search()` 的拟人搜索，设置页显示的值就是真实执行值。
 
 「可领取」卡由 `claim_ready()` 统一把关（积分 > 0、登录态、凭证、无同步/运行/已有领取窗口、最近同步成功）。放行时 `StatCard` 变手形并在 `enterEvent` 把标签换成「点击领取」；点击后 `Application.open_claim_page()` 调 `StatusChip.set_green_hint()`，圆环下用完成态绿色显示「正在打开浏览器...」。领取窗口在后台线程里等用户关闭；正常关闭后 `claim_sync_requested` 回到主线程触发 `sync_now(auto=True)`，`claim_finished` 负责复位闸门。`stop_event` 被设置（应用退出）或窗口启动失败时不发同步信号。
 
@@ -126,33 +139,34 @@ flowchart LR
 - 单个 kv 值坏 JSON / 凭证密文校验失败 → 只删除该项并回默认（设置回 `DEFAULT_SETTINGS`、凭证视为未登录），**不重建整库**，积分历史与其它状态不受影响。
 - `kv_set` 失败（磁盘满、只读、权限不足）→ 返回 `False` 并标记降级；`Settings` / `CookieStore` / `sync_state` 各自回退到原来的独立文件 + 原子替换，内存态继续可用。两条路都写不进去时 `CookieStore.save()` 明确返回 0，绝不假装登录成功。
 - 旧版四个状态文件、两份日志、两个 `~/.cache` 在首次启动时一次性迁移：凭证搬密文、坏文件按约定删除、旧日志追加进 `debug.log` 后删除；任何一步失败都保留原文件，下次启动重试。
-- 保留各账号自己的 `instance.json`（昵称、创建时间、`auto_login`、`is_default`、`running_pid`）：它既是 `list_instances()` 的身份锚点，也是启动器在**导入数据层之前**唯一要读的账号元数据，不能并进状态库。
+- 保留各账号自己的 `instance.json`（昵称、创建时间、头像、显示顺序、`is_default`、`running_pid`）：它既是 `list_instances()` 的身份锚点，也是启动器在**导入数据层之前**唯一要读的账号元数据，不能并进状态库。
 
 ## 账号体系与启动器
 
 **按名称平铺、完全独立**：数据根目录下**直接**是若干账号目录 `<id>/`，没有 `instances/` 中间层，也没有 `default_instance.json` 指针文件。每个账号——包括 `default`——地位完全相同，独占 `rewards.db`（积分 / 设置 / 凭证 / 同步状态 / 缓存）、`debug.log`、`browser_profile/`、自动化快照、XDG 缓存、IPC key 与自启动项，因此都能整体删除，删掉一个不会影响其它账号。
 
-`instance.json` 保存昵称 `label`、创建时间、`auto_login`、`is_default` 与 `running_pid`。`instances.list_instances()` 只认带这个文件的目录；账号全被删光时返回空列表，由 `bootstrap.ensure_first()` 下次启动补建 `default`。「启动默认账号」是 `is_default` 标记而非指针，`set_preferred_default()` 会在所有账号间原子地转移这个标记。新建账号一律分配 `acct-N`，不会与 `default` 抢 id。
+`instance.json` 保存昵称 `label`、创建时间、头像 `icon` / `color`、显示顺序 `order`、`is_default` 与 `running_pid`。`instances.list_instances()` 只认带这个文件的目录；账号全被删光时返回空列表，由 `bootstrap.ensure_first()` 下次启动补建 `default`。「启动默认账号」是 `is_default` 标记而非指针，`set_preferred_default()` 会在所有账号间原子地转移这个标记。新建账号一律分配 `acct-N`，不会与 `default` 抢 id。
 
 **旧布局迁移**（`bootstrap.migrate_layout()`，在导入数据层之前执行）：更早版本把默认账号数据直接放在根目录、其它账号放在 `instances/<id>/`；中间版本曾把所有账号（含 default）都收进 `instances/<id>/` 并用指针文件选默认。现在先把 `instances/` 里的账号目录**整体上移一层**，再把根目录散落的旧 default 数据搬进 `default/`，最后把指针文件转成 `is_default` 标记并删除指针。全程同分区 `rename`，凭证、积分历史与日志零丢失；已是新布局时立即返回，带 `--instance` 直接启动时同样会执行一次。
 
-**启动器**（`bootstrap.py`，纯标准库、不绑定账号、不构造窗口）：不带 `--instance` 时 `plan()` 分三种情况——
+**启动器**（`bootstrap.py`，纯标准库、不绑定账号、不构造窗口）：不带 `--instance` 时 `plan()` 只看两件事——
 
-1. **已有账号主界面在运行**（读各账号 `running_pid` + `_pid_alive`，崩溃残留自动失效）→ 只拉起一个不绑定账号的 `--picker` 进程显示账号选择页，不抢已运行的窗口；
-2. 没有账号运行、但有账号勾了 `auto_login` → **为每一个**各 `spawn()` 一个 `--instance <id> --auto-login` 进程，多个主界面同时打开；
-3. 一个自动登录都没勾 → 只拉起启动默认账号的 `--show-login` 进程显示账号选择页。
+1. **已有账号主界面在运行**（读各账号 `running_pid` + `_pid_alive`，崩溃残留自动失效）→ 按 `running_since` 取**最近运行**的那个账号，起同账号进程经单实例 IPC 把窗口唤到前台，不抢已运行的窗口；所有账号地位相同，不再永远优先默认账号；
+2. 没有账号运行 → 起启动默认账号（`is_default`）的进程，首屏显示账户选择页。
 
-启动器随后退出，不进入 Qt。账号进程主界面真正起来后由 `instances.mark_running()` 写 pid，正常退出时 `clear_running()` 清掉。
+启动器随后退出，不进入 Qt。账号进程主界面真正起来后由 `instances.mark_running()` 写 pid，正常退出时 `clear_running()` 清掉。`--quit` 在启动器分支直接返回，不会反向把应用打开。
 
-**QQ 风格账号选择页**（`ui/account_picker.py` / `ui/login_page.py`）：上方复用 `LoginGuideWidget` 的 5 帧登录流程动画，中间是 `QPainter` 矢量绘制的简笔头像、昵称与「+」新建，下方是「自动登录」勾选与蓝色「登录」按钮。选中已存在账号、或点「+」完成创建，都**直接进入主界面**——登录页不调用 `sync_now`、不把同步成功当作放行条件。`--picker` 是不绑定账号的独立登录页进程，选中后由 `instances.launch_instance(..., gate="auto")` 拉起或经 IPC 唤醒对应账号。浏览器会话登录（本人输账号 / MFA）仍是 `ui/login_dialog.py` 的职责，主界面显示未登录时可从那里补登。
+**合并式账户选择页**（`ui/account_page.py`）：与主页、设置页同属 `ModernMainWindow` 的一个 `QStackedWidget`，**启动首屏就是它**，不再有独立登录对话框进程。上方是应用图标与标题；「选择账户 / 创建账户」两个分页；账号卡片显示各自只读的可用积分与今日积分；「进入账户」与底部三张工具卡（管理账户：重命名 / 更换图标，账户排序：上移下移，删除账户：二次确认）。卡片内所有非按钮子控件都设了 `WA_TransparentForMouseEvents`，点昵称、积分或单选圆点都能选中该账号，不再出现点中最显眼位置却仍选中默认账号的问题。头像全部由 `QPainter` 矢量绘制，不用 emoji 或位图素材。账号存在即可进入，不调用 `sync_now`、不把同步成功当作放行条件。
 
-**登录门**：`__main__` 把 `MS_REWARDS_LOGIN_GATE` 固定为 `auto` / `login`；默认是 `auto`（手动 `--instance` 指定账号即直接进主界面），只有启动器显式 `--show-login` 才让 `app.run()` 先弹选择页。`--quit` 在启动器分支直接返回，不会反向把应用打开。
+切换或新建别的账号时，一个进程始终只绑定一个账号：由 `instances.launch_instance()` 起一个带 `--instance <id>` 的全新进程。从账户选择页选中的账号额外带 `--enter`，新进程跳过账户选择页直接进入该账号主页；宿主进程随即退出，默认账号不会凭空多留一个窗口或托盘图标。设置页的「打开 / 新建」同样带 `--enter`，但保留当前窗口以支持多开。若目标账号已在运行，新进程经单实例 IPC 发 `home`，把已有窗口唤到前台并切到主页。删除正在运行的其它账号会被拒绝，删除当前账号则关掉窗口，避免 SQLite / 日志把目录原地建回来。浏览器会话登录（本人输账号 / MFA）仍是 `ui/login_dialog.py` 的职责，主界面显示未登录时可从那里补登。
 
-## 性能与代码清理（2.3）
+**主界面左上角**：显示当前账号自己的矢量头像与 `instance.json` 里的昵称（改名 / 换图标后即时刷新），每个账号（含默认账号）都用同一套身份展示，不再统一挂应用品牌图标和固定标题。
+
+## 性能与代码清理
 
 离线基准（200 次操作，多轮中位数，同口径对比改动前）：
 
-| 热路径 | 改动前 | 2.3 | 变化 |
+| 热路径 | 改动前 | 当前 | 变化 |
 | --- | --- | --- | --- |
 | `state.kv_set` ×200 | 99.2 ms | 14.5 ms | **−85%** |
 | `debug_log.info` ×200 | 199.3 ms | 4.8 ms | **−98%** |
@@ -196,7 +210,7 @@ flowchart LR
 - `tests/test_perf_cleanup.py` 用静态契约锁住以上结构，防止后续改动把热路径
   优化回退；不测绝对耗时，避免 CI 磁盘抖动造成 flaky。
 
-版本号统一为 **2.3**：`config.APP_VERSION` 是真源，spec / Inno Setup /
+版本号统一为 **2.4**：`config.APP_VERSION` 是真源，spec / Inno Setup /
 验证脚本 / 构建回退值 / README / 架构文档 / installer 文档 / 两篇博客同步；
 图标绘制坐标与动画帧时长这类数值不是版本号，保持不变。
 
@@ -233,9 +247,9 @@ SyncWorker（同步未完成任务）→ ActivityWorker（活动卡点击）
 
 `launch_automation_edge(log=...)` 把 `credentials`（凭证条数）、`profile`（全新空目录）、`edge`（启动成功/失败）、`cookies`（注入条数）逐阶段写进这唯一日志；`api.run_human_search()` 在启动异常分支先写 `browser_error: 异常类型: 原因`，再安全 `pw.stop()` 并以 `session_end error: 原因` 收尾，主循环异常的 `finally` 同样区分 `ok` / `error`。`SearchWorker` 先发一条单行完整原因（`error`），再把栈帧压成一行（`trace`）；界面日志上限 500 字符，原因不会被截断。导出日志 zip 时 `debug_log.run_log_view()` 按级别过滤出 `run.log` 视图（不含 DEBUG 与堆栈）、`action_log_view()` 还原 `search_actions.jsonl`，并把 `debug.log` 原样打进去——这些都是导出瞬间的视图，磁盘上不存第二份。`export_logs` / `capture_html` 的默认文件名与用户改名后的最终路径都经 `ensure_timestamped_zip()` 补 `YYYYmmdd_HHMMSS` 后缀，多次导出不互相覆盖；关键页面 zip 的 README 也记录导出时间。
 
-运行期互斥：`Application.auto_running()` 为真时，`sync_now()` 直接拒绝手动同步、定时同步静默跳过；主按钮与托盘第 3 项切换为「停止自动运行」，主按钮同时通过 `danger` 动态属性切到红色 QSS（浅色 / 深色各一套），窗口统一禁用 `act_sync` / 圆环，并锁定停止按钮防连点；顶栏品牌图标是纯展示 `QLabel`，不随运行状态禁用。
+运行期互斥：`Application.auto_running()` 为真时，`sync_now()` 直接拒绝手动同步、定时同步静默跳过；主按钮与托盘第 3 项切换为「停止自动运行」，主按钮同时通过 `danger` 动态属性切到红色 QSS（浅色 / 深色各一套），窗口统一禁用 `act_sync` / 圆环，并锁定停止按钮防连点；顶栏账户头像与账户名是纯展示 `QLabel`，不随运行状态禁用。
 
-主页交互：`RingProgress` 是 `QAbstractButton`，本身就是唯一的显式手动刷新入口（任务卡头部不设文字按钮）。hover 时 1500ms 无限呼吸动画驱动光晕透明度、弧宽、外扩 2px、末端高光点、中心字号，圆环内小字从「今日任务」换成「点击刷新」——用内置文字而非悬浮提示框表达可点击性；移出 / 禁用立即归零。顶栏左侧不再是放大镜按钮：早期那枚 `🔍` 同时充当刷新入口，语义与「积分管理助手」主题都不贴；现在换成 `assets/icons/brand.svg` 的**积分奖章**（橙色渐变圆环 + 白色五角星），是纯展示 `QLabel#brandIcon`，不绑定 `clicked`、不触发刷新。齿轮也改用 `assets/icons/gear.svg` 矢量图标（替代高度随字体变化的 `⚙` emoji），`icons.py` 的 `brand_pixmap()` / `gear_pixmap()` 优先渲染 SVG，资源缺失时用 QPainter 画同款造型兜底。品牌图标 / 标题 / 登录状态 / 齿轮由 `TOPBAR_ROW_H = 32` 与 `QLabel#topTitle` / `QPushButton#topAction` 的 QSS 固定**等高、统一 16px 字号**，登录状态奖章与左侧品牌图标同为 32×32；刷新只由圆环承担，运行期或同步期点击圆环直接 return。任务行的 `numBadge` 统一使用绿色圆角徽章，搜索 60 分与活动 `+10` 完全一致。整轮结束的 `running → idle` 边沿调用 `_on_auto_run_finished()`，只补一次同步（`_post_run_sync_pending` 去重）。活动点击期间不做任何官方接口核验 / 请求，活动与搜索之间也不插入同步，避免同步与浏览器任务并行；同步结束后状态行从「正在…」切换为完成态，不会残留。
+主页交互：`RingProgress` 是 `QAbstractButton`，本身就是唯一的显式手动刷新入口（任务卡头部不设文字按钮）。hover 时 1500ms 无限呼吸动画驱动光晕透明度、弧宽、外扩 2px、末端高光点、中心字号，圆环内小字从「今日任务」换成「点击刷新」——用内置文字而非悬浮提示框表达可点击性；移出 / 禁用立即归零。顶栏左侧是**当前账户自己的矢量头像 + 昵称**（取自该账号 `instance.json` 的 `icon` / `color` / `label`，改名或换图标后 `refresh_account_identity()` 即时刷新），每个账号含默认账号都用同一套身份展示，不再统一挂应用品牌图标和固定标题；它是纯展示 `QLabel`，不绑定 `clicked`、不触发刷新。齿轮用 `assets/icons/gear.svg` 的标准八齿矢量图标，`icons.py` 的 `gear_pixmap()` 优先渲染 SVG，资源缺失时用 QPainter 画同款造型兜底。账户头像 / 账户名 / 登录状态 / 齿轮由 `TOPBAR_ROW_H = 32` 与 `QLabel#topTitle` / `QPushButton#topAction` 的 QSS 固定**等高、统一 16px 字号**；刷新只由圆环承担，运行期或同步期点击圆环直接 return。任务行的 `numBadge` 统一使用绿色圆角徽章，搜索 60 分与活动 `+10` 完全一致。整轮结束的 `running → idle` 边沿调用 `_on_auto_run_finished()`，只补一次同步（`_post_run_sync_pending` 去重）。活动点击期间不做任何官方接口核验 / 请求，活动与搜索之间也不插入同步，避免同步与浏览器任务并行；同步结束后状态行从「正在…」切换为完成态，不会残留。
 
 **自动完成任务全程共用一个浏览器**：Playwright 同步对象绑定创建它的线程/greenlet，跨线程复用会报 `Cannot switch to a different thread`。旧实现里 `ActivityWorker` 点完卡片就关掉 Edge、`SearchWorker` 再起一份全新 Playwright + Edge，用户看到的就是「浏览器关掉又重新打开」。现在 `_start_activity_clicks()` 用 `SearchRunner.for_pending()` 预先算好搜索参数，`ActivityWorker(..., search_params=...)` 在同一个线程里持有唯一的 `pw` / `context` / `page`：点击阶段结束后把该对象注入 `api.run_human_search(page=..., context=..., close_browser=False)` 续跑拟人搜索，`finally` 里才统一 `ctx.close()` / `pw.stop()` / 清理临时 profile。整轮只有一次 Edge 启动、一次关闭；`_on_activity_completed()` 只汇总 `stats["search"]`，不再调用 `_start_pc_search()`，运行期也不插同步。只有「没有活动卡片、只跑搜索」时才由 `SearchRunner` 独立启动一次浏览器。
 
@@ -243,11 +257,11 @@ Microsoft Rewards 要求奖励搜索由本人手动进行，不建议用它获�
 
 ## 构建
 
-`build_ubuntu.sh` / `build_windows.bat` / `build_deb.sh` / `build_macos.sh` 都使用统一的 `MSRewardsAssistant.spec`：图标、可选字体、Playwright 驱动由 spec 收集，Qt 模块交给 PyInstaller 官方 hook 按 import 图收集；`shiboken6` 动态库显式平铺到 `_internal` 根目录并由 `normalize_bundle.py` 校验。`.deb` 的版本号取自 `config.APP_VERSION`（当前 `2.3`）。构建一律使用系统 Python（不创建虚拟环境），避免 `site-packages` 混用引入 `lazy_import` 代理污染；源码运行时仍可用虚拟环境。Windows 侧构建脚本与 `tools/normalize_bundle.py` 的输出保持纯 ASCII，并对 stdout / stderr 设 `backslashreplace`：CI 以管道捕获输出（cp1252），`chcp` 不作用于管道，中文路径与消息都不会让构建中断。
+`build_ubuntu.sh` / `build_windows.bat` / `build_deb.sh` / `build_macos.sh` 都使用统一的 `MSRewardsAssistant.spec`：图标、可选字体、Playwright 驱动由 spec 收集，Qt 模块交给 PyInstaller 官方 hook 按 import 图收集；`shiboken6` 动态库显式平铺到 `_internal` 根目录并由 `normalize_bundle.py` 校验。`.deb` 的版本号取自 `config.APP_VERSION`（当前 `2.4`）。构建一律使用系统 Python（不创建虚拟环境），避免 `site-packages` 混用引入 `lazy_import` 代理污染；源码运行时仍可用虚拟环境。Windows 侧构建脚本与 `tools/normalize_bundle.py` 的输出保持纯 ASCII，并对 stdout / stderr 设 `backslashreplace`：CI 以管道捕获输出（cp1252），`chcp` 不作用于管道，中文路径与消息都不会让构建中断。
 
-Windows 安装包由 `installer/setup.iss`（Inno Setup 6/7）生成单文件 `MSRewardsAssistantSetup.exe`，版本号同为 `2.3`：向导语言按系统 UI 自动选（`LanguageDetectionMethod=uilanguage` + `ShowLanguageDialog=no`，english 列在首位作回落，自定义文案放在 `Messages.en.isl` / `Messages.zh.isl`）；`PrivilegesRequired=lowest` + `OverridesAllowed=dialog` 提供「为所有用户安装 / 仅为我安装」，`{autopf}` 让一条 `DefaultDirName` 同时适配两种模式；`[Code]` 在 `InitializeSetup` 里按 AppId 查 HKCU / HKLM 卸载项、等待旧版静默卸载完成再装（只清 `{app}`，用户数据目录不动）；完成页的中英双语「打开」复选框由 `[Run] postinstall skipifsilent` 提供。详见 [installer/README.md](../installer/README.md)。
+Windows 安装包由 `installer/setup.iss`（Inno Setup 6/7）生成单文件 `MSRewardsAssistantSetup.exe`，版本号同为 `2.4`：向导语言按系统 UI 自动选（`LanguageDetectionMethod=uilanguage` + `ShowLanguageDialog=no`，english 列在首位作回落，自定义文案放在 `Messages.en.isl` / `Messages.zh.isl`）；`PrivilegesRequired=lowest` + `OverridesAllowed=dialog` 提供「为所有用户安装 / 仅为我安装」，`{autopf}` 让一条 `DefaultDirName` 同时适配两种模式；`[Code]` 在 `InitializeSetup` 里按 AppId 查 HKCU / HKLM 卸载项、等待旧版静默卸载完成再装（只清 `{app}`，用户数据目录不动）；完成页的中英双语「打开」复选框由 `[Run] postinstall skipifsilent` 提供。详见 [installer/README.md](../installer/README.md)。
 
-macOS 由 `build_macos.sh` 产出 `dist/MSRewardsAssistant.app` 与 `macos-dist/MSRewardsAssistant_2.3_<架构>.dmg`。spec 在 `sys.platform == 'darwin'` 时用 `BUNDLE(coll, ...)` 把同一个 COLLECT 结果封成应用包：PyInstaller 6 会按代码签名规则把二进制放进 `Contents/Frameworks`、数据放进 `Contents/Resources` 并做交叉链接，同时完成 ad-hoc 签名，脚本只做 `--verify --deep --strict` 校验，不重复签名。应用图标由系统自带的 `sips` + `iconutil` 从 PNG 生成 `.icns`；DMG 用 `ditto` 保留签名与链接、`hdiutil` 生成 UDZO 压缩镜像并附 `/Applications` 链接。产物架构跟随构建机（arm64 或 x86_64），不做 universal2 合并，也不做 Developer ID 签名与公证。Info.plist 版本由 `BUNDLE(version=APP_VERSION)` 写入，与 `.deb` / Windows 同源于 `config.APP_VERSION`。
+macOS 由 `build_macos.sh` 产出 `dist/MSRewardsAssistant.app` 与 `macos-dist/MSRewardsAssistant_2.4_<架构>.dmg`。spec 在 `sys.platform == 'darwin'` 时用 `BUNDLE(coll, ...)` 把同一个 COLLECT 结果封成应用包：PyInstaller 6 会按代码签名规则把二进制放进 `Contents/Frameworks`、数据放进 `Contents/Resources` 并做交叉链接，同时完成 ad-hoc 签名，脚本只做 `--verify --deep --strict` 校验，不重复签名。应用图标由系统自带的 `sips` + `iconutil` 从 PNG 生成 `.icns`；DMG 用 `ditto` 保留签名与链接、`hdiutil` 生成 UDZO 压缩镜像并附 `/Applications` 链接。产物架构跟随构建机（arm64 或 x86_64），不做 universal2 合并，也不做 Developer ID 签名与公证。Info.plist 版本由 `BUNDLE(version=APP_VERSION)` 写入，与 `.deb` / Windows 同源于 `config.APP_VERSION`。
 
 依赖按用途分成三份清单，互不夹带：`requirements.txt` 只装运行时（`PySide6-Essentials` / `requests` / `playwright`），`requirements-build.txt` 追加 `pyinstaller`，`requirements-dev.txt` 追加 `pytest`。Qt 只用 Essentials 的核心模块，不安装 `PySide6-Addons`（QtWebEngine / Qt3D / QtCharts / QtMultimedia 均为项目不需要的扩展）。`requests` 是首选 HTTP 后端，缺失时 `HttpFetcher` 自动切到标准库 `urllib`。
 

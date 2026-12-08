@@ -131,7 +131,7 @@ jobs:
           TOP=$(printf '%s\n' "$LIST" | grep -E '\./opt/ms-rewards-assistant/_internal/libshiboken6[^/]*\.so' || true)
           [[ -n "$TOP" && "$TOP" == -* ]] || {
             echo '::error::top-level shiboken6 library is missing or not a regular file'; exit 1; }
-          EXPECTED=$(PYTHONPATH=. python3 -c 'from rewards_assistant.config import APP_VERSION; print(APP_VERSION)')
+          EXPECTED=$(PYTHONPATH=. python3 -c 'from rewards_assistant.core.config import APP_VERSION; print(APP_VERSION)')
           ACTUAL=$(dpkg-deb --field "$DEB" Version)
           echo "Package version: $ACTUAL (expected $EXPECTED)"
           [[ "$ACTUAL" = "$EXPECTED" ]] || {
@@ -243,7 +243,7 @@ jobs:
           plutil -lint "$APP/Contents/Info.plist"
           codesign --verify --deep --strict "$APP"
           V=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")
-          E=$(PYTHONPATH=. python -c 'from rewards_assistant.config import APP_VERSION; print(APP_VERSION)')
+          E=$(PYTHONPATH=. python -c 'from rewards_assistant.core.config import APP_VERSION; print(APP_VERSION)')
           echo "Info.plist version: $V (expected $E)"
           test "$V" = "$E"
           test -n "$(find "$APP/Contents" -name libqcocoa.dylib -print -quit)" || {

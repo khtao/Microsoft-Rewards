@@ -1,16 +1,14 @@
 # -*- coding: utf-8 -*-
-"""账号体系：根目录直接是账号、旧布局迁移、自动登录、QQ 风格登录页。
+"""账号体系：扁平目录、旧布局迁移、合并式账户选择页、启动器行为。
 
 覆盖硬要求：
 
-* 数据根目录下**直接**是若干账号名称，没有 ``instances/`` 中间层，
+* 数据根目录下**直接**是若干账号目录，没有 ``instances/`` 中间层，
   也没有共享指针文件；默认标记存各账号 ``instance.json``；
-* 默认账号也能整体删除；
-* 自动登录可在设置页逐个取消 / 勾选，登录页里每个账号名称下面各有一个
-  独立复选框；多个账号都勾了就各起一个进程，多个主界面同时打开；
-* 头像为圆形；登录页上方仍是现有的 5 帧登录流程动画；
-* 再点应用图标：无账号运行 → 登录页或自动完成登录；已有账号运行 →
-  起一个不绑定账号的登录页。
+* 默认账号也能整体删除，任何账号都能从账户页删除；
+* 独立登录页（account_picker / login_page）与自动登录已彻底移除；
+* 账户选择 / 创建页与主页、设置页同属主窗口页面栈；
+* 启动器：已有账号运行 → 唤醒它；否则启动默认账号；``--quit`` 不反向拉起。
 """
 from __future__ import annotations
 
@@ -20,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from rewards_assistant import bootstrap, config, instances
+from rewards_assistant.runtime import bootstrap; from rewards_assistant.core import config, instances
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -49,16 +47,14 @@ def _src(rel: str) -> str:
 # ---------------------------------------------------------------- 目录布局
 
 def test_root_contains_only_account_directories():
-    """包括 default：根目录下直接是若干账号名称，没有中间层 / 共享文件。"""
     root = config.base_data_dir()
     for ident in ("default", "acct-2", "work"):
         assert config.instance_home(ident) == root / ident
     assert config.data_dir() == root / "default"
     assert config.db_path().parent == config.data_dir()
-    assert config.profile_dir().parent == config.data_dir()
     names = {p.name for p in root.iterdir()}
     assert names == {"default", "acct-2", "work"}, names
-    assert all(p.is_dir() for p in root.iterdir()), "根目录不该有散落文件"
+    assert all(p.is_dir() for p in root.iterdir())
     assert not (root / "instances").exists()
     assert not (root / "default_instance.json").exists()
 
@@ -71,8 +67,7 @@ def test_account_names_are_independent_metadata():
     assert config.instance_label(a["id"]) == "小毛桃"
     assert config.instance_label(b["id"]) == "work"
     assert config.instance_label("default") == "默认环境"
-    # 合法英文名称直接当目录名；中文昵称仍存在自己的 instance.json 里
-    assert b["id"] == "work" and (config.instance_home("work")).is_dir()
+    assert b["id"] == "work" and config.instance_home("work").is_dir()
     assert a["id"] == "acct-2"
 
 
@@ -82,7 +77,6 @@ def test_no_account_is_privileged_in_list():
     root = config.base_data_dir()
     entries = {e["id"]: e for e in instances.list_instances()}
     for entry in entries.values():
-        assert entry["can_delete"] == bool(entry["current"])
         assert entry["home"].parent == root
     assert entries["default"]["is_builtin_default"] is True
     assert entries["default"]["can_delete"] is True
@@ -91,7 +85,6 @@ def test_no_account_is_privileged_in_list():
 # ---------------------------------------------------------------- 旧布局迁移
 
 def test_migrate_layout_moves_old_root_files_into_default(tmp_path):
-    """2.3 之前：根目录就是 default 数据 + instances/<其它账号>/。"""
     root = tmp_path / "data"
     root.mkdir(parents=True)
     (root / "rewards.db").write_bytes(b"OLD-DB")
@@ -114,8 +107,7 @@ def test_migrate_layout_moves_old_root_files_into_default(tmp_path):
     assert bootstrap.migrate_layout() == "already"
 
 
-def test_migrate_23_layout_lifts_instances_one_level(tmp_path):
-    """2.3：instances/<id>/（含 default）+ 根目录默认指针。"""
+def test_migrate_old_layout_lifts_instances_one_level(tmp_path):
     root = tmp_path / "data"
     root.mkdir(parents=True)
     for ident, label in (("default", "默认环境"), ("acct-2", "工作账号")):
@@ -133,8 +125,7 @@ def test_migrate_23_layout_lifts_instances_one_level(tmp_path):
     assert not (root / "instances").exists()
     assert not (root / "default_instance.json").exists()
     meta = json.loads((root / "acct-2" / "instance.json").read_text("utf-8"))
-    assert meta["is_default"] is True and meta["auto_login"] is True
-    assert config.DEFAULT_META_FLAG in meta
+    assert meta["is_default"] is True and "auto_login" not in meta
     assert bootstrap.read_accounts()[0]["id"] == "acct-2"
 
 
@@ -146,296 +137,27 @@ def test_migrate_layout_is_noop_on_fresh_or_empty_root(tmp_path):
     assert not (root / "default" / "instance.json").exists()
 
 
-# ---------------------------------------------------------------- 自动登录
-
-def test_auto_login_flag_is_per_account():
-    instances.ensure_current_meta()
-    a = instances.create_instance("小毛桃", "zh")
-    b = instances.create_instance("工作账号", "zh")
-    instances.set_auto_login(a["id"], True)
-    assert instances.auto_login_enabled(a["id"]) is True
-    assert instances.auto_login_enabled(b["id"]) is False
-    assert instances.auto_login_enabled("default") is False
-    meta = json.loads((a["home"] / config.INSTANCE_META).read_text("utf-8"))
-    assert meta["auto_login"] is True and meta["label"] == "小毛桃"
-    instances.set_auto_login(a["id"], False)
-    assert instances.auto_login_enabled(a["id"]) is False
-
-
-def test_plan_launches_all_auto_login_accounts_concurrently(monkeypatch):
-    instances.ensure_current_meta()
-    a = instances.create_instance("小毛桃", "zh")
-    b = instances.create_instance("工作账号", "zh")
-    instances.set_auto_login("default", True)
-    instances.set_auto_login(a["id"], True)
-    instances.set_auto_login(b["id"], False)
-    plan = bootstrap.plan(None, running=False)
-    assert set(plan["spawn"]) == {("default", "auto"), (a["id"], "auto")}
-    assert (b["id"], "auto") not in plan["spawn"]
-
-
-def test_plan_shows_login_page_when_no_auto_account(monkeypatch):
-    instances.ensure_current_meta()
-    instances.create_instance("工作账号", "zh")
-    plan = bootstrap.plan(None, running=False)
-    assert plan["spawn"] == [("default", "login")]
-
-
-def test_plan_respects_explicit_instance():
-    plan = bootstrap.plan("acct-2")
-    assert plan == {"mode": "instance", "id": "acct-2", "spawn": []}
-
-
-# ---------------------------------------------------------------- 再点图标
-
-def test_any_account_running_reads_pid_marker():
-    instances.ensure_current_meta()
-    a = instances.create_instance("工作账号", "zh")
-    assert bootstrap.any_account_running() is False
-    instances.mark_running("default", pid=os.getpid())
-    assert bootstrap.any_account_running() is True
-    instances.clear_running("default")
-    assert bootstrap.any_account_running() is False
-    # 崩溃残留：pid 已不存在 → 不算运行
-    import json as _json
-    meta_path = a["home"] / config.INSTANCE_META
-    meta = _json.loads(meta_path.read_text("utf-8"))
-    meta["running_pid"] = 99999999
-    meta_path.write_text(_json.dumps(meta), "utf-8")
-    assert bootstrap.any_account_running() is False
-
-
-def test_plan_opens_picker_when_an_account_is_running():
-    instances.ensure_current_meta()
-    instances.mark_running("default", pid=os.getpid())
-    plan = bootstrap.plan(None)
-    assert plan["spawn"] == [("", "picker")]
-
-
-def test_spawn_picker_has_no_instance_flag(monkeypatch):
-    calls = []
-    monkeypatch.setattr(bootstrap.subprocess, "Popen",
-                        lambda cmd, **kw: calls.append(cmd) or object())
-    assert bootstrap.spawn("", "picker") is True
-    assert "--picker" in calls[0]
-    assert "--instance" not in calls[0] and "--auto-login" not in calls[0]
-    assert bootstrap.spawn("acct-2", "auto") is True
-    assert "--instance" in calls[1] and "--auto-login" in calls[1]
-
-
-def test_app_writes_and_clears_running_marker():
-    src = _src("rewards_assistant/app.py")
-    assert "_instances.mark_running()" in src
-    assert "_instances.clear_running()" in src
-    assert "_account_gate()" in src
-
-
-def test_login_page_module_is_account_free():
-    src = _src("rewards_assistant/ui/login_page.py")
-    assert "AccountPickerDialog" in src
-    assert "Store()" not in src and "state.ensure" not in src
-    assert "Application(argv)" not in src
-    assert "launch_instance(ident" in src
-
-
-# ---------------------------------------------------------------- 登录页 UI
-
-def test_picker_reuses_login_guide_animation_and_qq_layout():
-    src = _src("rewards_assistant/ui/account_picker.py")
-    for needle in ("LoginGuideWidget()", "setToolButtonStyle", "QCheckBox",
-                   "loginPrimary", "_plus_pixmap", "_avatar_pixmap",
-                   "account_chosen", "create_instance", "_checks",
-                   "_persist_all_auto"):
-        assert needle in src, needle
-    assert "QInputDialog" in src
-    assert "sync_now" not in src and "SyncWorker" not in src
-    # 没有全局复选框，每个账号自己一个
-    assert "self.auto" not in src
-    assert "setClipPath" in src, "头像是圆形裁剪"
-
-
-def test_avatar_is_circular(qapp):
-    from PySide6.QtGui import QImage
-    from rewards_assistant.ui.account_picker import _avatar_pixmap, guide_palette
-    pm = _avatar_pixmap("default", guide_palette(), 76)
-    img = pm.toImage().convertToFormat(QImage.Format.Format_ARGB32)
-    # 四角必须透明，圆心必须不透明
-    for x, y in ((0, 0), (75, 0), (0, 75), (75, 75)):
-        assert img.pixelColor(x, y).alpha() == 0, (x, y)
-    assert img.pixelColor(38, 38).alpha() == 255
-
-
-def test_picker_creation_goes_straight_to_main_window():
-    src = _src("rewards_assistant/ui/account_picker.py")
-    add = src.index("    def _on_add(self)")
-    login = src.index("    def _on_login(self)", add)
-    assert "self.accept()" in src[add:login]
-    assert "set_auto_login(self._created, False)" in src[add:login]
-
-
-def test_picker_per_account_checkbox_writes_only_that_account(qapp):
-    from PySide6.QtWidgets import QCheckBox
-    from rewards_assistant.ui.account_picker import AccountPickerDialog
-
-    instances.ensure_current_meta()
-    made = instances.create_instance("工作账号", "zh")
-    dlg = AccountPickerDialog(current_id="default")
-    boxes = dlg.findChildren(QCheckBox)
-    assert len(boxes) == len(dlg._accounts) == 2
-    assert {b.property("ident") for b in boxes} == {"default", made["id"]}
-    boxes = {b.property("ident"): b for b in boxes}
-    boxes[str(made["id"])].setChecked(True)
-    assert instances.auto_login_enabled(str(made["id"])) is True
-    assert instances.auto_login_enabled("default") is False
-    dlg.close()
-
-
-def test_picker_widget_smoke(qapp):
-    from PySide6.QtWidgets import QCheckBox, QPushButton
-    from rewards_assistant.ui.account_picker import AccountPickerDialog
-
-    instances.ensure_current_meta()
-    instances.create_instance("小毛桃", "zh")
-    dlg = AccountPickerDialog(current_id="default")
-    assert dlg.guide is not None
-    assert len(dlg.findChildren(QCheckBox)) == 2
-    primary = dlg.findChild(QPushButton, "loginPrimary")
-    assert primary is not None and primary.isEnabled()
-    assert dlg.choice()[0] == "default"
-    dlg.close()
-
-
-def test_picker_selecting_other_account_yields_its_id(qapp):
-    from rewards_assistant.ui.account_picker import AccountPickerDialog
-
-    instances.ensure_current_meta()
-    made = instances.create_instance("工作账号", "zh")
-    dlg = AccountPickerDialog(current_id="default")
-    dlg._select(str(made["id"]))
-    assert dlg.choice()[0] == made["id"]
-    dlg.close()
-
-
-# ---------------------------------------------------------------- 设置页
-
-def test_settings_page_has_per_account_auto_login_checkbox():
-    src = _src("rewards_assistant/ui/modern/main_window.py")
-    start = src.index("    def refresh_instances(")
-    end = src.index("    def current_search_rounds(", start)
-    body = src[start:end]
-    assert 'QCheckBox(tr(lang, "instance_auto_login"))' in body
-    assert "entry[\"auto_login\"]" in body
-    assert "self.app.set_instance_auto_login(i, checked)" in body
-    assert "outer.addLayout(row)" in body
-    assert "def set_instance_auto_login" in src
-    assert "instances.set_auto_login(ident" in src
-
-
-def test_settings_auto_login_toggle_is_wired(qapp):
-    from PySide6.QtWidgets import QCheckBox
-    from rewards_assistant.config import Settings
-    from rewards_assistant.storage import Store
-    from rewards_assistant.ui.modern.main_window import ModernMainWindow
-
-    instances.ensure_current_meta()
-    made = instances.create_instance("工作账号", "zh")
-    win = ModernMainWindow(settings=Settings(), store=Store())
-    boxes = win.settings_page.findChildren(QCheckBox)
-    assert len(boxes) == 2
-    # 直接调用动作，验证只写对应账号的 meta
-    win.set_instance_auto_login(str(made["id"]), True)
-    assert instances.auto_login_enabled(str(made["id"])) is True
-    assert instances.auto_login_enabled("default") is False
-    win.close()
-
-
-# ---------------------------------------------------------------- 交付链
-
-def test_manual_instance_defaults_to_auto_gate(monkeypatch):
-    """用户手动 --instance 指定账号：账号存在即进主界面，不弹选择页。"""
-    import rewards_assistant.app as app_mod
-    from rewards_assistant import __main__ as entry
-
-    seen = {}
-    monkeypatch.setattr(app_mod, "main", lambda argv: seen.update(
-        gate=os.environ.get("MS_REWARDS_LOGIN_GATE"),
-        ident=os.environ.get(config.ENV_INSTANCE)) or 0)
-    assert entry.main(["prog", "--instance", "acct-2"]) == 0
-    assert seen["gate"] == "auto" and seen["ident"] == "acct-2"
-    # 启动器显式 --show-login 仍要显示选择页
-    assert entry.main(["prog", "--instance", "acct-2", "--show-login"]) == 0
-    assert seen["gate"] == "login"
-
-
-def test_launcher_quit_never_spawns_accounts(monkeypatch):
-    """--quit 是给已运行实例用的；启动器不能反过来把应用打开。"""
-    from rewards_assistant import __main__ as entry
-
-    calls = []
-    monkeypatch.setattr(bootstrap, "spawn", lambda *a, **k: calls.append(a) or True)
-    assert entry.main(["prog", "--quit"]) == 0
-    assert calls == []
-
-
-def test_spec_registers_launcher_and_picker_modules():
-    spec = _src("MSRewardsAssistant.spec")
-    for name in ("rewards_assistant.bootstrap",
-                 "rewards_assistant.ui.account_picker",
-                 "rewards_assistant.ui.login_page"):
-        assert f"'{name}'" in spec, name
-
-
-def test_docs_describe_flat_account_layout():
-    readme = _src("README.md")
-    arch = _src("docs/ARCHITECTURE.md")
-    assert "没有中间层也没有指针文件" in readme
-    assert "按名称平铺、完全独立" in arch
-    assert "running_pid" in arch and "is_default" in arch
-    assert "`--picker`" in arch and "不把同步成功当作放行条件" in arch
-
-
-def test_blogs_show_the_picker_preview():
-    """博客图文包与源码包是两个独立交付物；源码包里没有博客时跳过。"""
-    root = ROOT.parent
-    pairs = (("积分活动管理助手-博客", "积分活动管理助手-博客.md"),
-             ("积分活动管理助手-开发者博客", "积分活动管理助手-开发者设计笔记.md"))
-    present = [(root / folder, doc) for folder, doc in pairs
-               if (root / folder).is_dir()]
-    if not present:
-        pytest.skip("博客图文包不在源码包内")
-    for base, doc in present:
-        assert (base / "images" / "account_picker.png").is_file(), base.name
-        text = (base / doc).read_text("utf-8")
-        assert "images/account_picker.png" in text, doc
-        assert "2.0" not in text, doc
-
-
 def test_concurrent_account_dir_without_meta_is_never_moved(tmp_path, monkeypatch):
-    """多账号并发启动：某账号刚 mkdir、还没写 instance.json，不能被当成
-    旧 default 的散落数据搬进 default/，也不能凭空补出幽灵 default 账号。"""
     root = tmp_path / "data"
     root.mkdir(parents=True)
-    (root / "acct-2").mkdir()                 # 刚建、无 meta
-    (root / "acct-2" / "cache").mkdir()      # __main__ 会建的 XDG 缓存
-    assert bootstrap.migrate_layout() == "already" or \
-        bootstrap.migrate_layout() == "none"
-    assert (root / "acct-2" / "cache").is_dir(), "当前账号目录必须原样保留"
-    assert not (root / "default").exists(), "不能凭空造出幽灵 default 账号"
+    (root / "acct-2").mkdir()
+    (root / "acct-2" / "cache").mkdir()
+    assert bootstrap.migrate_layout() == "none"
+    assert (root / "acct-2" / "cache").is_dir()
+    assert not (root / "default").exists()
     assert not (root / "default" / "acct-2").exists()
 
 
 def test_entry_runs_migration_before_any_instance_home(monkeypatch):
-    """入口必须先在纯标准库层完成迁移，再 import config / mkdir 账号目录。"""
     src = _src("rewards_assistant/__main__.py")
     i_migrate = src.index("    bootstrap.migrate_layout()")
-    i_config = src.index("    from rewards_assistant.config import instance_home")
+    i_config = src.index("    from rewards_assistant.core.config import instance_home")
     i_home = src.index("cache = instance_home()")
     assert i_migrate < i_config < i_home
 
 
 def test_legacy_default_items_are_whitelisted():
-    """白名单覆盖旧 default 的全部已知数据，但不包含任意账号目录名。"""
-    from rewards_assistant.bootstrap import _is_legacy_default_item
+    from rewards_assistant.runtime.bootstrap import _is_legacy_default_item
     for name in ("rewards.db", "debug.log", "settings.json",
                  "session_cookies.bin", "browser_profile", "cache",
                  "automation_edge_profile_123_456_abcd"):
@@ -445,41 +167,264 @@ def test_legacy_default_items_are_whitelisted():
         assert not _is_legacy_default_item(config.base_data_dir() / name), name
 
 
-def test_picker_auto_login_checkboxes_are_fully_visible(qapp):
-    """每个账号下方的「自动登录」不能被关掉滚动条的 QScrollArea 裁掉。"""
-    from PySide6.QtWidgets import QCheckBox, QScrollArea
-    from rewards_assistant.ui.account_picker import AccountPickerDialog
+# ---------------------------------------------------------------- 启动器
 
+def test_plan_starts_default_account_when_nothing_is_running():
     instances.ensure_current_meta()
-    made = instances.create_instance("小毛桃", "zh")
-    dlg = AccountPickerDialog(current_id="default")
-    dlg.show(); qapp.processEvents(); qapp.processEvents()
-    scroller = dlg.findChild(QScrollArea)
-    checks = [c for c in dlg.findChildren(QCheckBox)
-              if c.property("ident")]
-    assert len(checks) == len(dlg._accounts) == 2
-    for c in checks:
-        assert c.isVisible(), c.property("ident")
-        # 复选框整体必须落在滚动区可视高度内（widget 坐标 → 对话框坐标）
-        top_left = c.mapTo(dlg, c.rect().topLeft())
-        bottom_right = c.mapTo(dlg, c.rect().bottomRight())
-        assert top_left.y() >= scroller.geometry().top()
-        assert bottom_right.y() <= scroller.geometry().bottom() + 2, (
-            c.property("ident"), top_left.y(), bottom_right.y(),
-            scroller.geometry().getRect())
-    assert set(c.property("ident") for c in checks) == {"default", made["id"]}
-    dlg.close()
+    instances.create_instance("工作账号", "zh")
+    plan = bootstrap.plan(None, running=False)
+    assert plan["mode"] == "launcher"
+    assert plan["spawn"] == ["default"]
 
 
-def test_opening_picker_does_not_rewrite_auto_login_flags(qapp):
-    """只是打开选择页看一眼，不该改写任何账号的 auto_login。"""
-    from rewards_assistant.ui.account_picker import AccountPickerDialog
-
+def test_plan_wakes_the_running_account(monkeypatch):
     instances.ensure_current_meta()
     made = instances.create_instance("工作账号", "zh")
-    instances.set_auto_login("default", True)
-    instances.set_auto_login(made["id"], False)
-    before = {a["id"]: a["auto_login"] for a in instances.list_instances()}
-    dlg = AccountPickerDialog(current_id="default")
-    assert {a["id"]: a["auto_login"] for a in instances.list_instances()} == before
-    dlg.close()
+    instances.mark_running(str(made["id"]), pid=os.getpid())
+    assert bootstrap.running_account_id() == made["id"]
+    plan = bootstrap.plan(None, running=True)
+    assert plan["spawn"] == [made["id"]]
+
+
+def test_plan_respects_explicit_instance():
+    assert bootstrap.plan("acct-2") == {
+        "mode": "instance", "id": "acct-2", "spawn": []}
+
+
+def test_launcher_quit_never_spawns_accounts(monkeypatch):
+    from rewards_assistant import __main__ as entry
+    calls = []
+    monkeypatch.setattr(bootstrap, "spawn", lambda i: calls.append(i) or True)
+    assert entry.main(["prog", "--quit"]) == 0
+    assert calls == []
+
+
+def test_spawn_only_carries_instance_flag(monkeypatch):
+    calls = []
+    monkeypatch.setattr(bootstrap.subprocess, "Popen",
+                        lambda cmd, **kw: calls.append(cmd) or object())
+    assert bootstrap.spawn("acct-2") is True
+    cmd = calls[0]
+    assert cmd[-2:] == ["--instance", "acct-2"]
+    assert not any(x in cmd for x in ("--picker", "--auto-login",
+                                      "--show-login"))
+
+
+def test_manual_instance_ignores_legacy_gate_flags(monkeypatch):
+    from rewards_assistant import __main__ as entry
+    import rewards_assistant.runtime.app as app_mod
+    seen = {}
+    monkeypatch.setattr(app_mod, "main", lambda argv: seen.update(
+        env=os.environ.get(config.ENV_INSTANCE)) or 0)
+    assert entry.main(["prog", "--instance", "acct-2", "--auto-login"]) == 0
+    assert seen["env"] == "acct-2"
+    assert "MS_REWARDS_LOGIN_GATE" not in os.environ
+
+
+def test_no_auto_login_anywhere_in_runtime_code():
+    for rel in ("rewards_assistant/core/instances.py", "rewards_assistant/runtime/app.py",
+                "rewards_assistant/__main__.py",
+                "rewards_assistant/ui/main_window.py",
+                "rewards_assistant/ui/account_page.py",
+                "rewards_assistant/ui/viewmodel.py"):
+        assert "auto_login" not in _src(rel), rel
+    # 启动器只保留「迁移时清掉旧字段」这一处历史兼容代码
+    boot = _src("rewards_assistant/runtime/bootstrap.py")
+    assert 'obj.pop("auto_login", None)' in boot
+    assert boot.count("auto_login") == 2, "只允许迁移清理这一处历史兼容"
+    assert "AccountPickerDialog" not in _src("rewards_assistant/runtime/app.py")
+    assert not (ROOT / "rewards_assistant/ui/account_picker.py").exists()
+    assert not (ROOT / "rewards_assistant/ui/login_page.py").exists()
+
+
+# ---------------------------------------------------------------- 账户页
+
+def test_account_page_is_in_main_window_stack():
+    win = _src("rewards_assistant/ui/main_window.py")
+    assert "self.account_page = AccountPage(self)" in win
+    assert "self.stack.addWidget(self.account_page)" in win
+    assert "def show_accounts(self)" in win
+    assert "def enter_account(self" in win
+    assert "def on_account_created(self" in win
+    assert "account_delete_requested.connect" in win
+    page = _src("rewards_assistant/ui/account_page.py")
+    for needle in ("选择账户", "创建账户", "进入账户", "管理账户",
+                   "账户排序", "删除账户", "APPEARANCES"):
+        assert needle in page, needle
+    assert "LoginGuideWidget" not in page, "独立登录页动画已移除"
+
+
+def test_account_page_smoke(qapp):
+    from rewards_assistant.ui.account_page import AccountPage
+    from rewards_assistant.ui import theme
+    theme.set_scheme("light")
+    instances.ensure_current_meta()
+    made = instances.create_instance("工作账号", "zh", icon="leaf", color="green")
+    page = AccountPage()
+    page.refresh()
+    assert len(page._cards) == 2
+    assert page._selected in ("default", made["id"])
+    page._select(str(made["id"]))
+    assert page._selected == made["id"]
+    entered = []
+    page.account_entered.connect(entered.append)
+    page._on_enter()
+    assert entered == [made["id"]]
+    page._on_tool("sort")
+    assert page._reorder is True and len(page._cards) == 2
+    page._on_tool("sort")
+    assert page._reorder is False
+    page.close()
+
+
+def test_account_page_create_emits_new_id(qapp):
+    from rewards_assistant.ui.account_page import AccountPage
+    instances.ensure_current_meta()
+    page = AccountPage()
+    page.refresh()
+    created = []
+    page.account_created.connect(created.append)
+    page.name_edit.setText("旅行")
+    page._choose_look(3)
+    page._on_create()
+    assert len(created) == 1 and created[0] in [
+        str(e["id"]) for e in instances.list_instances()]
+    entry = next(e for e in instances.list_instances()
+                 if str(e["id"]) == created[0])
+    assert entry["label"] == "旅行" and entry["icon"] == "heart"
+    assert len(page._cards) == 2
+    page.close()
+
+
+def test_account_summaries_include_points_without_touching_other_dbs():
+    from rewards_assistant.core.storage import Store
+    instances.ensure_current_meta()
+    made = instances.create_instance("工作账号", "zh")
+    Store()                                     # 当前账号建表
+    rows = instances.account_summaries()
+    assert {r["id"] for r in rows} == {"default", made["id"]}
+    for r in rows:
+        assert "available" in r and "today" in r
+        assert r["icon"] in instances.ICONS and r["color"] in instances.COLORS
+
+
+def test_rename_appearance_and_reorder():
+    instances.ensure_current_meta()
+    a = instances.create_instance("甲", "zh")
+    b = instances.create_instance("乙", "zh")
+    instances.rename_instance(a["id"], "新名字")
+    assert config.instance_label(a["id"]) == "新名字"
+    e = instances.set_account_appearance(b["id"], "star", "orange")
+    assert e["icon"] == "star" and e["color"] == "orange"
+    assert instances.set_account_order(b["id"], -1) is True
+    ids = [x["id"] for x in instances.list_instances()]
+    assert ids[0] == "default" and ids[1] == b["id"], ids
+    assert instances.set_account_order("default", -1) is False
+
+
+def test_delete_non_current_account_from_page():
+    instances.ensure_current_meta()
+    made = instances.create_instance("临时", "zh")
+    result = instances.delete_instance(str(made["id"]))
+    assert result["deleted"] and result["is_current"] is False
+    assert [e["id"] for e in instances.list_instances()] == ["default"]
+
+
+def test_delete_current_account_still_clears_and_transfers_default():
+    instances.ensure_current_meta()
+    made = instances.create_instance("临时", "zh")
+    config.set_preferred_default("default")
+    result = instances.delete_instance("default")
+    assert result["deleted"] and result["is_current"] is True
+    assert config.preferred_default_id() == made["id"]
+
+
+# ---------------------------------------------------------------- 交付链
+
+def test_entrypoint_pins_instance_and_has_private_cache():
+    src = _src("rewards_assistant/__main__.py")
+    assert "bootstrap.plan(None)" in src and "bootstrap.migrate_layout()" in src
+    assert "set_instance_id(instance)" in src
+    assert "XDG_CACHE_HOME" in src
+    assert "GATE_ENV" not in src
+    assert "if instance is None:" in src
+    assert "for ident in outcome.get(\"spawn\", [])" in src
+
+
+def test_spec_registers_account_page_not_login_pages():
+    src = _src("MSRewardsAssistant.spec")
+    assert "rewards_assistant.ui.account_page" in src
+    assert "rewards_assistant.ui.account_picker" not in src
+    assert "rewards_assistant.ui.login_page" not in src
+
+
+def test_docs_describe_merged_account_page():
+    arch = _src("docs/ARCHITECTURE.md")
+    assert "账户选择" in arch and "自动登录" not in arch
+    assert "--picker" not in arch and "account_picker.py" not in arch
+
+
+def test_blogs_show_the_account_page_preview():
+    import re
+    root = ROOT.parent
+    pairs = (("积分活动管理助手-博客", "积分活动管理助手-博客.md"),
+             ("积分活动管理助手-开发者博客", "积分活动管理助手-开发者设计笔记.md"))
+    present = [(root / folder, doc) for folder, doc in pairs
+               if (root / folder).is_dir()]
+    if not present:
+        pytest.skip("博客图文包不在源码包内")
+    stale = re.compile(r"(?<![0-9A-Za-z_.])2\.[0123](?![0-9A-Za-z_.])")
+    for base, doc in present:
+        assert (base / "images" / "account_page.png").is_file(), base.name
+        text = (base / doc).read_text("utf-8")
+        assert "images/account_page.png" in text, doc
+        assert not stale.search(text), f"{doc}: 残留旧版本号"
+        assert "2.4" in text, doc
+        extra = base / "自动完成任务与拟人搜索.md"
+        if extra.is_file():
+            t = extra.read_text("utf-8")
+            assert not stale.search(t), extra.name
+            assert "2.4" in t, extra.name
+
+
+def test_main_window_starts_on_account_page_and_can_enter(qapp):
+    """主窗口首屏就是账户选择页；进入当前账号切主页，设置里能切回来。"""
+    from rewards_assistant.core.config import Settings
+    from rewards_assistant.core.storage import Store
+    from rewards_assistant.ui import theme
+    from rewards_assistant.ui.main_window import ModernMainWindow
+
+    theme.set_scheme("light")
+    instances.ensure_current_meta()
+    win = ModernMainWindow(settings=Settings(), store=Store())
+    assert win.stack.currentWidget() is win.account_page
+    assert win.stack.count() == 3
+    win.enter_account(config.instance_id())
+    assert win.stack.currentWidget() is win.home
+    win.show_accounts()
+    assert win.stack.currentWidget() is win.account_page
+    win.show_settings()
+    assert win.stack.currentWidget() is win.settings_page
+    win.close()
+
+
+def test_calendar_nav_is_wired_to_window_signals(qapp):
+    """日历导航按钮接到主窗口的月份切换，边界由月份集合决定。"""
+    from rewards_assistant.core.config import Settings
+    from rewards_assistant.core.storage import Store
+    from rewards_assistant.ui.main_window import ModernMainWindow
+
+    instances.ensure_current_meta()
+    win = ModernMainWindow(settings=Settings(), store=Store())
+    nav = win.settings_page.cal_nav
+    calls: list[int] = []
+    win.step_calendar_month = lambda d: calls.append(d)
+    # 空数据时导航两端本来就是禁用的；这里只验证信号链，先强制可点。
+    nav.prev_btn.setEnabled(True)
+    nav.next_btn.setEnabled(True)
+    nav.prev_btn.click()
+    nav.next_btn.click()
+    assert calls == [-1, 1]
+    assert "step_calendar_month" in _src(
+        "rewards_assistant/ui/main_window.py")
+    win.close()

@@ -10,7 +10,7 @@ from pathlib import Path
 
 
 def test_tray_menu_has_exactly_four_items():
-    source = (Path(__file__).resolve().parents[1] / "rewards_assistant" / "app.py").read_text("utf-8")
+    source = (Path(__file__).resolve().parents[1] / "rewards_assistant" / "runtime" / "app.py").read_text("utf-8")
     root = ast.parse(source)
     cls = next(node for node in root.body if isinstance(node, ast.ClassDef) and node.name == "Application")
     func = next(node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name == "_build_tray")
@@ -31,7 +31,7 @@ def test_tray_menu_has_exactly_four_items():
 
 
 def test_tray_bindings_point_to_main_window_ui():
-    source = (Path(__file__).resolve().parents[1] / "rewards_assistant" / "app.py").read_text("utf-8")
+    source = (Path(__file__).resolve().parents[1] / "rewards_assistant" / "runtime" / "app.py").read_text("utf-8")
     for binding in (
         "self.window.act_sync.trigger",
         "self.window.quick.tasks_btn.click()",
@@ -50,7 +50,7 @@ def test_tray_menu_interactions_with_qt(tmp_path, monkeypatch):
     pytest.importorskip("PySide6")
     from PySide6.QtGui import QAction
     from PySide6.QtWidgets import QApplication, QPushButton, QWidget
-    from rewards_assistant.app import Application
+    from rewards_assistant.runtime.app import Application
     from PySide6.QtWidgets import QSystemTrayIcon
 
     if not QSystemTrayIcon.isSystemTrayAvailable():

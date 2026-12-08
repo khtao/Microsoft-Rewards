@@ -68,7 +68,7 @@ def test_no_gif_decoder_dependency():
 
 
 def test_render_frame_is_nonblank(qapp):
-    from rewards_assistant.ui.modern import theme
+    from rewards_assistant.ui import theme
 
     for scheme in ("light", "dark"):
         theme.set_scheme(scheme)
@@ -117,7 +117,7 @@ def test_widget_animates_and_can_freeze(qapp):
 
 def test_dialog_hosts_the_guide(qapp, tmp_path, monkeypatch):
     from rewards_assistant.ui.login_dialog import LoginDialog
-    from rewards_assistant.ui.modern import theme
+    from rewards_assistant.ui import theme
 
     # 隔离实例目录：确保「从未同步过」这条回落真的被走到，不被本机记录影响
     monkeypatch.setenv("MS_REWARDS_HOME", str(tmp_path))
@@ -140,7 +140,7 @@ def test_dialog_hosts_the_guide(qapp, tmp_path, monkeypatch):
 
 def test_status_uses_theme_colors(qapp, tmp_path, monkeypatch):
     from rewards_assistant.ui.login_dialog import LoginDialog
-    from rewards_assistant.ui.modern import theme
+    from rewards_assistant.ui import theme
 
     monkeypatch.setenv("MS_REWARDS_HOME", str(tmp_path))
     theme.set_scheme("dark")

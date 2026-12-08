@@ -19,11 +19,11 @@ os.environ.setdefault("MS_REWARDS_HOME", tempfile.mkdtemp(prefix="hsa-calendar-"
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from rewards_assistant.config import Settings  # noqa: E402
-from rewards_assistant.storage import Store  # noqa: E402
-from rewards_assistant.ui.modern import theme  # noqa: E402
-from rewards_assistant.ui.modern.main_window import ModernMainWindow  # noqa: E402
-from rewards_assistant.ui.modern.widgets import CalendarCell  # noqa: E402
+from rewards_assistant.core.config import Settings  # noqa: E402
+from rewards_assistant.core.storage import Store  # noqa: E402
+from rewards_assistant.ui import theme  # noqa: E402
+from rewards_assistant.ui.main_window import ModernMainWindow  # noqa: E402
+from rewards_assistant.ui.widgets import CalendarCell  # noqa: E402
 from tools.render_previews import OUT, seed_history, settle  # noqa: E402
 
 

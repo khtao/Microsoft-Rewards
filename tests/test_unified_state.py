@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from rewards_assistant import config, credentials, debug_log, state, sync_state
+from rewards_assistant.core import config, credentials, debug_log, state, sync_state
 
 
 @pytest.fixture(autouse=True)
@@ -39,7 +39,7 @@ def _isolated(tmp_path, monkeypatch):
 
 def test_one_state_file_holds_all_four_functions(_isolated):
     assert state.ensure() == "ok"
-    from rewards_assistant.storage import Store
+    from rewards_assistant.core.storage import Store
     Store()                     # 积分库与 kv 表必须落在同一个文件里
     s = config.Settings()
     s.set("chart_days", 42)
@@ -232,7 +232,7 @@ def test_legacy_files_are_migrated_and_deleted(_isolated, monkeypatch):
 
 def test_legacy_plaintext_cookies_are_not_deleted_before_migration(_isolated):
     """启动时不能提前删 cookies.txt：它要留给 CookieStore.migrate_legacy()。"""
-    from rewards_assistant import session
+    from rewards_assistant.core import session
 
     d = config.data_dir()
     d.mkdir(parents=True, exist_ok=True)
@@ -261,7 +261,7 @@ def test_corrupt_legacy_file_is_deleted_instead_of_blocking(_isolated):
 # ---------------------------------------------------------------- 6. 缓存收拢
 
 def test_caches_no_longer_live_in_home_dot_cache(_isolated):
-    from rewards_assistant import geo, trends
+    from rewards_assistant.automation import geo; from rewards_assistant.core import trends
 
     state.ensure()
     geo._save_cache({"ip": "1.2.3.4", "country": "CN"})
@@ -279,22 +279,23 @@ def test_caches_no_longer_live_in_home_dot_cache(_isolated):
 def test_no_second_state_file_is_created_by_production_code():
     """旧文件名只作为迁移/降级路径常量保留，常态写入必须走统一层。"""
     root = Path(__file__).resolve().parents[1] / "rewards_assistant"
-    assert 'PRAGMA journal_mode=DELETE' in (root / "storage.py").read_text("utf-8")
+    assert 'PRAGMA journal_mode=DELETE' in (root / "core" / "storage.py").read_text("utf-8")
     assert "state.ensure()" in (root / "__main__.py").read_text("utf-8")
     assert "state.migrate_legacy()" in (root / "__main__.py").read_text("utf-8")
 
-    dbg = (root / "debug_log.py").read_text("utf-8")
+    dbg = (root / "core" / "debug_log.py").read_text("utf-8")
     assert "_append(log_path()" not in dbg
     assert "def run_log_view(" in dbg and "def action_log_view(" in dbg
 
-    win = (root / "ui/modern/main_window.py").read_text("utf-8")
+    win = (root / "ui/main_window.py").read_text("utf-8")
     assert 'data_dir() / "run.log"' not in win
     assert '"run-session.log"' not in win
     assert "debug_log.run_log_view(raw)" in win
 
-    api = (root / "api.py").read_text("utf-8")
+    api = (root / "automation" / "api.py").read_text("utf-8")
     assert '"ACTION " + json.dumps(rec' in api
 
-    for rel in ("config.py", "sync_state.py", "geo.py", "trends.py"):
-        text = (root / rel).read_text("utf-8")
+    for pkg, rel in (("core", "config.py"), ("core", "sync_state.py"),
+                     ("automation", "geo.py"), ("core", "trends.py")):
+        text = (root / pkg / rel).read_text("utf-8")
         assert "state." in text, f"{rel} 必须委托给统一状态层"

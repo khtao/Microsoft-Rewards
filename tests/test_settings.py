@@ -3,9 +3,9 @@ import json
 
 import pytest
 
-from rewards_assistant import state
-from rewards_assistant import config
-from rewards_assistant.config import Settings, DEFAULT_SETTINGS
+from rewards_assistant.core import state
+from rewards_assistant.core import config
+from rewards_assistant.core.config import Settings, DEFAULT_SETTINGS
 
 
 @pytest.fixture
@@ -52,7 +52,7 @@ def test_disabled_settings_keep_editable_values(home):
 
 def test_write_failure_falls_back_to_standalone_file(home, monkeypatch):
     """状态库写不进去 → 自动回退独立 JSON，设置仍可恢复且不崩。"""
-    import rewards_assistant.config as config
+    import rewards_assistant.core.config as config
 
     s = Settings()
     s.set("chart_days", 7)

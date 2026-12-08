@@ -26,11 +26,11 @@ pytest.importorskip("PySide6")
 from PySide6.QtCore import QSize  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton  # noqa: E402
 
-from rewards_assistant import app as app_mod, claim, debug_log  # noqa: E402
-from rewards_assistant import config  # noqa: E402
+from rewards_assistant.runtime import app as app_mod; from rewards_assistant.automation import claim; from rewards_assistant.core import debug_log # noqa: E402
+from rewards_assistant.core import config # noqa: E402
 from rewards_assistant.ui import icons  # noqa: E402
-from rewards_assistant.ui.modern import main_window as mw  # noqa: E402
-from rewards_assistant.ui.modern import theme  # noqa: E402
+from rewards_assistant.ui import main_window as mw  # noqa: E402
+from rewards_assistant.ui import theme  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -58,18 +58,20 @@ def test_brand_and_gear_svgs_exist_and_render(qapp):
 
 
 def test_magnifier_removed_and_brand_icon_is_display_only():
-    text = src("rewards_assistant/ui/modern/main_window.py")
+    text = src("rewards_assistant/ui/main_window.py")
     for forbidden in ("🔍", "🔎", 'self.logo.clicked.connect',
                       'self.logo.setEnabled', "QPushButton(\"🔍\")"):
         assert forbidden not in text, forbidden
     assert "self.logo = QLabel()" in text
     assert 'self.logo.setObjectName("brandIcon")' in text
-    assert "brand_pixmap(TOPBAR_ROW_H)" in text
+    # 顶栏左侧现在是当前账号的头像 + 昵称，不再是固定品牌奖章
+    assert "account_avatar(icon, color, TOPBAR_ROW_H)" in text
+    assert "instances.account_appearance(instance_id())" in text
     assert "gear_pixmap(TOPBAR_ROW_H" in text
     assert "QSize(TOPBAR_ROW_H, TOPBAR_ROW_H)" in text
     assert "TOPBAR_ROW_H = 32" in text
     # 主题里顶栏三者等高、字号统一 16px
-    css = src("rewards_assistant/ui/modern/theme.py")
+    css = src("rewards_assistant/ui/theme.py")
     assert "QLabel#brandIcon" in css
     assert "QLabel#topTitle" in css and "font-size: 16px" in css
     assert "QPushButton#topAction" in css
@@ -157,7 +159,7 @@ class _StubFetcher:
         pass
 
     def fetch_many(self, paths):
-        from rewards_assistant.session import PageResult
+        from rewards_assistant.core.session import PageResult
         return {p: PageResult(path=p, ok=True, status=200,
                               html='<div>"claimablePoints":60</div>',
                               kind="ok", signin_page=False) for p in paths}
@@ -236,7 +238,7 @@ def test_application_dedupes_fallback_and_close_sync(monkeypatch, tmp_path, qapp
 # ---------------------------------------------------------------- 3. 同一浏览器
 
 def test_activity_worker_runs_search_in_the_same_browser():
-    text = src("rewards_assistant/activity_worker.py")
+    text = src("rewards_assistant/automation/activity_worker.py")
     assert "search_params" in text
     assert "run_human_search(**params)" in text
     assert "page=page, context=context, close_browser=False" in text
@@ -247,7 +249,7 @@ def test_activity_worker_runs_search_in_the_same_browser():
     assert text.count("pw.stop()") == 1
     assert "同一个真实 Edge" in text
 
-    app_text = src("rewards_assistant/app.py")
+    app_text = src("rewards_assistant/runtime/app.py")
     assert "search_params=search_params" in app_text
     assert "self._activity_then_search = False" in app_text
     body = app_text.split("def _on_activity_completed", 1)[1].split("\n    def ", 1)[0]
@@ -257,7 +259,7 @@ def test_activity_worker_runs_search_in_the_same_browser():
 
 
 def test_activity_worker_search_params_are_optional():
-    from rewards_assistant.activity_worker import ActivityWorker
+    from rewards_assistant.automation.activity_worker import ActivityWorker
     assert ActivityWorker([], browser_options={}).search_params is None
     w = ActivityWorker([], search_params={"repeat": 3})
     assert w.search_params == {"repeat": 3}
@@ -327,13 +329,13 @@ def test_debug_log_can_be_disabled_and_is_instance_scoped(monkeypatch, tmp_path)
 
 
 def test_production_code_emits_debug_records():
-    for rel in ("rewards_assistant/claim.py", "rewards_assistant/activity_worker.py",
-                "rewards_assistant/api.py", "rewards_assistant/app.py",
-                "rewards_assistant/ui/modern/main_window.py",
+    for rel in ("rewards_assistant/automation/claim.py", "rewards_assistant/automation/activity_worker.py",
+                "rewards_assistant/automation/api.py", "rewards_assistant/runtime/app.py",
+                "rewards_assistant/ui/main_window.py",
                 "rewards_assistant/ui/legacy.py"):
         text = src(rel)
         assert "debug_log." in text, rel
-    assert "except Exception as e:" in src("rewards_assistant/api.py")
+    assert "except Exception as e:" in src("rewards_assistant/automation/api.py")
 
 
 # ---------------------------------------------------------------- 5. 时间戳 zip
@@ -354,7 +356,7 @@ def test_zip_names_carry_datetime_suffix():
 
 
 def test_export_dialogs_use_timestamped_defaults_and_debug_log():
-    text = src("rewards_assistant/ui/modern/main_window.py")
+    text = src("rewards_assistant/ui/main_window.py")
     assert 'timestamped_zip_name("run-log")' in text
     assert 'timestamped_zip_name("rewards-pages")' in text
     assert text.count("ensure_timestamped_zip(path)") == 2
@@ -367,7 +369,7 @@ def test_export_dialogs_use_timestamped_defaults_and_debug_log():
 
 
 def test_capture_zip_readme_has_export_time(monkeypatch, tmp_path):
-    from rewards_assistant.session import PageResult
+    from rewards_assistant.core.session import PageResult
 
     class Fetcher:
         def fetch_many(self, paths):

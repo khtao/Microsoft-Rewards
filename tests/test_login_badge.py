@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""主界面登录状态：文字与「积分管理助手」同字号同字重，只有文字变色。
+"""主界面登录状态：文字与左上角账户名同字号同字重，只有文字变色。
 
 - 已登录文字金色，图标为细橙环 + 斜纹绶带 + 橙金渐变圆章（高清参考图复刻）；
 - 未登录文字红色，图标为描边环 + 白色同款奖章；浅色主题下圆底改灰色；
@@ -21,8 +21,8 @@ from PySide6.QtCore import QSize  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from rewards_assistant.ui.icons import login_badge_pixmap  # noqa: E402
-from rewards_assistant.ui.modern import main_window as mw  # noqa: E402
-from rewards_assistant.ui.modern import theme  # noqa: E402
+from rewards_assistant.ui import main_window as mw  # noqa: E402
+from rewards_assistant.ui import theme  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -68,7 +68,7 @@ def test_badge_font_matches_title(home):
 
 
 def test_emoji_is_gone_and_no_screenshot_asset(home):
-    src = (ROOT / "rewards_assistant/ui/modern/main_window.py").read_text("utf-8")
+    src = (ROOT / "rewards_assistant/ui/main_window.py").read_text("utf-8")
     icons = (ROOT / "rewards_assistant/ui/icons.py").read_text("utf-8")
     assert "🏅" not in src
     assert "login_badge_pixmap" in src
@@ -81,7 +81,7 @@ def test_emoji_is_gone_and_no_screenshot_asset(home):
 # ---------------------------------------------------------------- 32px 与造型
 
 def test_badge_is_32px_same_as_brand_icon(home):
-    """奖章与「积分管理助手」左侧品牌图标同为 32×32。"""
+    """奖章与左上角账户头像同为 32×32。"""
     assert mw.TOPBAR_ROW_H == 32
     assert home.logo.width() == 32 and home.logo.height() == 32
     assert home.login_badge.iconSize() == QSize(32, 32)

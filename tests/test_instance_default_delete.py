@@ -13,8 +13,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from rewards_assistant import autostart, browser, config, instances
-from rewards_assistant.ui.modern import viewmodel as vm
+from rewards_assistant.core import autostart, config, instances; from rewards_assistant.automation import browser
+from rewards_assistant.ui import viewmodel as vm
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -73,7 +73,7 @@ def test_set_default_writes_is_default_into_that_account_only():
 
 
 def test_legacy_pointer_file_is_ignored_and_removed_by_migration():
-    from rewards_assistant import bootstrap
+    from rewards_assistant.runtime import bootstrap
     root = config.base_data_dir()
     (root / "default_instance.json").write_text(
         '{"id": "ghost"}', encoding="utf-8")
@@ -104,10 +104,14 @@ def test_set_default_does_not_move_current_process(monkeypatch):
 
 # ---------------------------------------------------------------- 删除
 
-def test_delete_rejects_non_current(monkeypatch):
-    _make(monkeypatch, "工作账号", "acct-2")
-    with pytest.raises(ValueError, match="只能删除当前"):
-        instances.delete_instance("acct-2")
+def test_delete_allows_non_current_account(monkeypatch):
+    """账户页能删除任意账号；只有当前账号删除才需要关窗口。"""
+    made = _make(monkeypatch, "工作账号", "acct-2")
+    home = config.instance_home(str(made["id"]))
+    out = instances.delete_instance(str(made["id"]))
+    assert out["deleted"] is True and out["is_current"] is False
+    assert not home.exists()
+    assert (config.base_data_dir() / "default").is_dir()
 
 
 def test_delete_allows_builtin_default(monkeypatch):
@@ -205,8 +209,7 @@ def test_launch_automation_edge_requires_credentials_by_default(monkeypatch, tmp
 # ---------------------------------------------------------------- 界面契约
 
 def test_settings_page_puts_delete_next_to_the_name():
-    win = (ROOT / "rewards_assistant" / "ui" / "modern" /
-           "main_window.py").read_text("utf-8")
+    win = (ROOT / "rewards_assistant" / "ui" / "main_window.py").read_text("utf-8")
     assert win.count('Card(number="') == 6
     assert "QInputDialog" not in win
     assert "QFontMetrics" in win
@@ -226,9 +229,8 @@ def test_settings_page_puts_delete_next_to_the_name():
 
 
 def test_delete_instance_has_two_confirmations_and_exits():
-    win = (ROOT / "rewards_assistant" / "ui" / "modern" /
-           "main_window.py").read_text("utf-8")
-    start = win.index("    def delete_instance(self, ident: str)")
+    win = (ROOT / "rewards_assistant" / "ui" / "main_window.py").read_text("utf-8")
+    start = win.index("    def delete_instance(self, ident: str")
     end = win.index("    # ------------------------------------------------------------ 日志 / 抓取",
                     start)
     method = win[start:end]
@@ -237,7 +239,8 @@ def test_delete_instance_has_two_confirmations_and_exits():
     assert "instances.delete_instance(ident)" in method
     assert "self.store.close_thread_connection()" in method
     assert "self.controller.quit" in method
-    assert "refresh_instances()" not in method
+    assert "self.settings_page.refresh_instances()" in method
+    assert "confirmed: bool = False" in method
     assert "QMessageBox.StandardButton.Yes" in method
 
 
@@ -245,17 +248,17 @@ def test_entrypoint_uses_launcher_and_pins_instance_before_data_layer():
     src = (ROOT / "rewards_assistant" / "__main__.py").read_text("utf-8")
     assert "bootstrap.plan(None)" in src and "bootstrap.migrate_layout()" in src
     assert "set_instance_id(instance)" in src
-    assert "GATE_ENV" in src and "--auto-login" in src and "--picker" in src
+    assert "GATE_ENV" not in src and "if picker:" not in src
     assert "XDG_CACHE_HOME" in src
     assert "if instance is None:" in src
-    assert "if picker:" in src
+    assert "for ident in outcome.get(\"spawn\", [])" in src
 
 
 def test_i18n_covers_instance_actions():
     keys = ("account_delete_short", "instance_preferred", "instance_set_default", "instance_delete",
             "instance_set_default_done", "instance_delete_title",
             "instance_delete_q1", "instance_delete_q2", "instance_deleted",
-            "instance_busy", "instance_auto_login", "instance_auto_login_done")
+            "instance_busy", "instance_switch")
     for key in keys:
         assert vm.tr("zh", key) and vm.tr("zh", key) != key
         assert vm.tr("en", key) and vm.tr("en", key) != key

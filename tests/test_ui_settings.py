@@ -8,7 +8,7 @@ from PySide6.QtCore import QPoint, QPointF, Qt, QCoreApplication
 from PySide6.QtGui import QWheelEvent
 from PySide6.QtWidgets import QApplication, QComboBox, QPushButton
 
-from rewards_assistant.config import Settings
+from rewards_assistant.core.config import Settings
 from rewards_assistant.ui.controls import (
     NoWheelComboBox, NoWheelDoubleSpinBox, NoWheelSpinBox, NoWheelTimeEdit,
 )
@@ -65,7 +65,7 @@ def test_search_panel_autosaves_real_settings(qapp, settings, monkeypatch):
 def test_search_runner_for_pending_uses_classic_logic(qapp, tmp_path, monkeypatch):
     monkeypatch.setenv("MS_REWARDS_HOME", str(tmp_path))
     from datetime import date
-    from rewards_assistant.storage import Store
+    from rewards_assistant.core.storage import Store
 
     st = Store()
     day = date.today().isoformat()

@@ -1,7 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
 """PyInstaller 打包配置（路径全部相对 spec 所在目录，便于在任何机器上构建）。
 
-界面只有一种：Qt Widgets 的 ui/modern 单列窗口。
+界面只有一种：Qt Widgets 的 ui 单列窗口。
 不需要 QWebEngineView / HTML 资源 / desktop-bridge.js。
 经典自动完成链路（ActivityWorker / SearchRunner / api.run_human_search）
 保持在包内，由 app.Application 驱动，主按钮与托盘共用 run_pending_tasks()。
@@ -84,17 +84,14 @@ hiddenimports += [
     # Essentials 不带 PySide6 元包的 dist-info，Qt hook 的版本探测会漏掉
     # deprecated；Qt enum flag 的 | / & 组合在冻结包里需要它，显式列出。
     'PySide6.support.deprecated',
-    'rewards_assistant.ui.modern.main_window',
-    'rewards_assistant.ui.modern.effects',
+    'rewards_assistant.ui.main_window',
+    'rewards_assistant.ui.effects',
     'rewards_assistant.ui.legacy',
-    # 登录对话框的流程插画在运行时用 QPainter 绘制；显式登记，避免
-    # 某些 hook 组合把延迟导入的模块漏出 Analysis。
+    # 启动器、登录对话框插画、合并式账户选择页都在运行时延迟导入：
+    # frozen 包若漏掉，双击图标会直接 ModuleNotFoundError。
+    'rewards_assistant.runtime.bootstrap',
     'rewards_assistant.ui.login_guide',
-    # 启动器 / 账号选择页 / 独立登录页进程都在 __main__.main() 里按分支
-    # 延迟导入：frozen 包若漏掉这几个，双击图标会直接 ModuleNotFoundError。
-    'rewards_assistant.bootstrap',
-    'rewards_assistant.ui.account_picker',
-    'rewards_assistant.ui.login_page',
+    'rewards_assistant.ui.account_page',
 ]
 
 a = Analysis(
@@ -148,9 +145,9 @@ coll = COLLECT(
 if sys.platform == 'darwin':
     try:
         sys.path.insert(0, str(ROOT))
-        from rewards_assistant.config import APP_VERSION
+        from rewards_assistant.core.config import APP_VERSION
     except Exception:
-        APP_VERSION = '2.3'
+        APP_VERSION = '2.4'
     app_icns = ROOT / '.macos-build' / 'AppIcon.icns'
     if not app_icns.is_file():
         app_icns = ROOT / 'assets' / 'icons' / 'app.icns'

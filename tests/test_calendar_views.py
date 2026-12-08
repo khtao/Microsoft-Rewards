@@ -12,8 +12,8 @@ pytest.importorskip("PySide6")
 
 from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
-from rewards_assistant.ui.modern import theme, viewmodel as vm  # noqa: E402
-from rewards_assistant.ui.modern.widgets import (CalendarCell, CalendarGrid,  # noqa: E402
+from rewards_assistant.ui import theme, viewmodel as vm  # noqa: E402
+from rewards_assistant.ui.widgets import (CalendarCell, CalendarGrid,  # noqa: E402
                                                   DotsRow)
 
 HISTORY = [

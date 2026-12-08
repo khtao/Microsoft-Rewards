@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from rewards_assistant import api, autostart, config, credentials, instances
+from rewards_assistant.automation import api; from rewards_assistant.core import autostart, config, credentials, instances
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -88,7 +88,7 @@ def test_credentials_are_isolated_by_path_and_entropy(monkeypatch):
     assert credentials._entropy() == credentials.ENTROPY  # 旧凭证零迁移
     a = credentials.CookieStore()
     a.save([{"name": "MSPAuth", "value": "ACCOUNT_A", "domain": ".bing.com"}])
-    from rewards_assistant import state
+    from rewards_assistant.core import state
     stolen = state.kv_get(state.K_CREDENTIALS)
     assert stolen, "A 环境的凭证应存在统一状态库里"
 
@@ -109,7 +109,7 @@ def test_credentials_are_isolated_by_path_and_entropy(monkeypatch):
 
 
 def test_each_instance_has_its_own_settings_and_db(monkeypatch):
-    from rewards_assistant.storage import Store
+    from rewards_assistant.core.storage import Store
 
     monkeypatch.setenv(config.ENV_INSTANCE, "default")
     s1 = config.Settings()
@@ -201,7 +201,7 @@ def test_autostart_is_per_instance(monkeypatch):
 
 
 def test_ipc_key_is_instance_aware_in_app_source():
-    src = (ROOT / "rewards_assistant" / "app.py").read_text("utf-8")
+    src = (ROOT / "rewards_assistant" / "runtime" / "app.py").read_text("utf-8")
     assert "single_instance_key()" in src
     assert "connectToServer(SINGLE_INSTANCE_KEY)" not in src
     assert "server.listen(key)" in src
@@ -222,7 +222,7 @@ def test_entry_parses_instance_before_importing_data_layer(monkeypatch):
         captured["env"] = os.environ.get(config.ENV_INSTANCE)
         return 0
 
-    import rewards_assistant.app as app_mod
+    import rewards_assistant.runtime.app as app_mod
     monkeypatch.setattr(app_mod, "main", fake_app_main)
     assert entry.main(["prog", "--widgets", "--instance", "acct-2",
                        "--minimized"]) == 0
@@ -236,7 +236,7 @@ def test_entry_supports_equals_form_and_default(monkeypatch):
     from rewards_assistant import __main__ as entry
 
     captured = {}
-    import rewards_assistant.app as app_mod
+    import rewards_assistant.runtime.app as app_mod
 
     def fake_main(argv):
         captured["env"] = os.environ.get(config.ENV_INSTANCE)
@@ -251,14 +251,13 @@ def test_entry_supports_equals_form_and_default(monkeypatch):
 # ---------------------------------------------------------------- UI 契约
 
 def test_ui_keeps_four_cards_and_tray_unchanged():
-    win = (ROOT / "rewards_assistant" / "ui" / "modern" /
-           "main_window.py").read_text("utf-8")
+    win = (ROOT / "rewards_assistant" / "ui" / "main_window.py").read_text("utf-8")
     assert win.count('Card(number="') == 6
     assert "QInputDialog" not in win
     assert 'self.setWindowTitle(window_title())' in win
     assert "def refresh_instances(self)" in win
     assert "def new_instance(" in win and "def open_instance(" in win
-    tray = (ROOT / "rewards_assistant" / "app.py").read_text("utf-8")
+    tray = (ROOT / "rewards_assistant" / "runtime" / "app.py").read_text("utf-8")
     assert 'menu.addAction("显示主页面")' in tray
     assert 'menu.addAction("立即同步")' in tray
     assert 'menu.addAction("自动完成任务")' in tray

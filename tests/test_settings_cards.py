@@ -8,9 +8,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from rewards_assistant.config import Settings
-from rewards_assistant.ui.modern import theme, viewmodel as vm
-from rewards_assistant.ui.modern.main_window import ModernMainWindow
+from rewards_assistant.core.config import Settings
+from rewards_assistant.ui import theme, viewmodel as vm
+from rewards_assistant.ui.main_window import ModernMainWindow
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -18,8 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # ---------------------------------------------------------------- 设置页样式
 
 def test_settings_page_has_six_uniform_cards_and_no_account_card():
-    src = (ROOT / "rewards_assistant" / "ui" / "modern" /
-           "main_window.py").read_text("utf-8")
+    src = (ROOT / "rewards_assistant" / "ui" / "main_window.py").read_text("utf-8")
     seg = src[src.index("class SettingsPage(QWidget):"):
               src.index("class _AccountFacade:")]
     assert seg.count('Card(number="') == 6
@@ -31,8 +30,7 @@ def test_settings_page_has_six_uniform_cards_and_no_account_card():
 
 
 def test_hint_small_text_removed_and_buttons_unified():
-    src = (ROOT / "rewards_assistant" / "ui" / "modern" /
-           "main_window.py").read_text("utf-8")
+    src = (ROOT / "rewards_assistant" / "ui" / "main_window.py").read_text("utf-8")
     seg = src[src.index("class SettingsPage(QWidget):"):
               src.index("class _AccountFacade:")]
     for gone in ("ds_hint", "test_hint", "env_hint", "acct_hint",
@@ -48,8 +46,8 @@ def test_delete_account_button_only_on_current_environment_row(monkeypatch, tmp_
 
     monkeypatch.setenv("MS_REWARDS_HOME", str(tmp_path / "data"))
     monkeypatch.setenv("MS_REWARDS_INSTANCE", "default")
-    from rewards_assistant import instances
-    from rewards_assistant.config import _preferred_default_for
+    from rewards_assistant.core import instances
+    from rewards_assistant.core.config import _preferred_default_for
     _preferred_default_for.cache_clear()
     instances.ensure_current_meta()   # 全独立布局下 default 也要有 meta
     instances.create_instance("khtao", "zh")
@@ -68,7 +66,7 @@ def test_delete_account_button_only_on_current_environment_row(monkeypatch, tmp_
     app = QApplication.instance() or QApplication([])
     w = ModernMainWindow(settings=Settings())
     p = w.settings_page
-    # 每个账号一个外层布局：名称/按钮行 + 独立的「自动登录」复选框行
+    # 每个账号一个外层布局：名称/按钮行；自动登录功能已移除
     layouts = [p.env_rows.itemAt(i).layout()
                for i in range(p.env_rows.count())]
     assert len(layouts) == 2
@@ -77,7 +75,7 @@ def test_delete_account_button_only_on_current_environment_row(monkeypatch, tmp_
         texts = [x.text() for x in items if isinstance(x, QPushButton)]
         labels = [x.text() for x in items if isinstance(x, QLabel)]
         checks = [x.text() for x in items if isinstance(x, QCheckBox)]
-        assert "自动登录" in checks, "每个账号都要能单独勾选自动登录"
+        assert not checks, "自动登录已移除，设置页不再有复选框"
         if any("当前" in x for x in labels):
             assert "删除账号" in texts, texts
             assert "删除环境" in texts, "默认账号与其它账号一样可删"
@@ -133,8 +131,7 @@ def test_time_input_theme_adapts_light_and_dark(monkeypatch, tmp_path):
         assert css_light != css_dark
         assert theme.DARK["text_sub"] in css_dark
         assert theme.LIGHT["text_sub"] in css_light
-        src = (ROOT / "rewards_assistant" / "ui" / "modern" /
-               "main_window.py").read_text("utf-8")
+        src = (ROOT / "rewards_assistant" / "ui" / "main_window.py").read_text("utf-8")
         assert "QPalette.ColorRole.PlaceholderText" in src
         assert 'theme.current()["text_muted"]' in src
         assert "sync_placeholder_color()" in src, \
@@ -189,15 +186,13 @@ def test_i18n_full_button_labels():
 
 def test_settings_body_font_is_the_appearance_card_size():
     """「外观」卡 Row 标签是 13px，设置页正文 QLabel#body 也是 13px。"""
-    widgets = (ROOT / "rewards_assistant" / "ui" / "modern" /
-               "widgets.py").read_text("utf-8")
+    widgets = (ROOT / "rewards_assistant" / "ui" / "widgets.py").read_text("utf-8")
     assert 'lab.setStyleSheet("font-weight:600;font-size:13px;")' in widgets
     css = theme.stylesheet()
     assert "QLabel#body" in css and "font-size: 13px" in css
     assert "QLabel#tiny" in css and "font-size: 11px" in css, \
         "主页的 tiny 徽章保持原样，只统一设置页正文"
-    win = (ROOT / "rewards_assistant" / "ui" / "modern" /
-           "main_window.py").read_text("utf-8")
+    win = (ROOT / "rewards_assistant" / "ui" / "main_window.py").read_text("utf-8")
     seg = win[win.index("class SettingsPage(QWidget):"):
               win.index("class _AccountFacade:")]
     assert 'setObjectName("tiny")' not in seg

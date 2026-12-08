@@ -12,9 +12,9 @@ import threading
 import time
 from pathlib import Path
 
-from rewards_assistant import session, sync as sync_mod
-from rewards_assistant.credentials import CookieStore
-from rewards_assistant.storage import Store
+from rewards_assistant.core import session, sync as sync_mod
+from rewards_assistant.core.credentials import CookieStore
+from rewards_assistant.core.storage import Store
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -133,7 +133,7 @@ def test_login_page_html_marks_signin_page(tmp_path, monkeypatch):
 def test_default_fetcher_is_http_and_never_browser():
     fetcher = session.default_fetcher()
     assert isinstance(fetcher, session.HttpFetcher)
-    src = (ROOT / "rewards_assistant" / "session.py").read_text(encoding="utf-8")
+    src = (ROOT / "rewards_assistant" / "core" / "session.py").read_text(encoding="utf-8")
     assert "return HttpFetcher(store)" in src
     assert "BrowserSessionFetcher(headless=True)" not in src
     for dead in ("_SharedBrowserSession", "release_shared_session",
@@ -169,7 +169,7 @@ class _CountingH2:
 
 def test_heading_lookup_scans_html_only_once():
     """整页只扫一次 h2，卡片查找走二分。"""
-    from rewards_assistant.readonly_report import _H2_RE, visible_cards_from
+    from rewards_assistant.core.readonly_report import _H2_RE, visible_cards_from
 
     html = ("<h2>每日活动</h2>" +
             "".join('<a><p class="bg-statusSuccessRewardsBg"></p>'
@@ -177,7 +177,7 @@ def test_heading_lookup_scans_html_only_once():
                     '<p class="line-clamp-3 text-globalBody2Strong">任务%d</p></a>' % i
                     for i in range(60)))
     counter = _CountingH2(_H2_RE)
-    import rewards_assistant.readonly_report as mod
+    import rewards_assistant.core.readonly_report as mod
     old = mod._H2_RE
     mod._H2_RE = counter
     try:
@@ -189,7 +189,7 @@ def test_heading_lookup_scans_html_only_once():
 
 
 def test_build_report_decodes_each_page_only_once(monkeypatch):
-    import rewards_assistant.readonly_report as mod
+    import rewards_assistant.core.readonly_report as mod
 
     calls = []
     orig = mod.decode_payload
@@ -295,7 +295,7 @@ def test_sync_once_twice_uses_no_browser(tmp_path, monkeypatch):
 
 def test_startup_first_sync_has_no_delay():
     """纯 HTTP 没有冷启动，窗口一显示就立即取数。"""
-    src = (ROOT / "rewards_assistant" / "app.py").read_text(encoding="utf-8")
+    src = (ROOT / "rewards_assistant" / "runtime" / "app.py").read_text(encoding="utf-8")
     assert "QTimer.singleShot(0, lambda: self.sync_now(auto=True))" in src
     assert "QTimer.singleShot(250, lambda" not in src
     assert "QTimer.singleShot(1200" not in src
@@ -304,7 +304,7 @@ def test_startup_first_sync_has_no_delay():
 
 def test_login_exports_cookies_and_logout_clears_them():
     login = (ROOT / "rewards_assistant" / "ui" / "login_dialog.py").read_text("utf-8")
-    sess = (ROOT / "rewards_assistant" / "session.py").read_text("utf-8")
+    sess = (ROOT / "rewards_assistant" / "core" / "session.py").read_text("utf-8")
     assert "CookieStore().save(cookies)" in login
     assert "CookieStore().clear()" in login
     assert "CookieStore().clear()" in sess

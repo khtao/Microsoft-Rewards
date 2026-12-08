@@ -16,7 +16,7 @@
 ;     ..\MSRewardsAssistantSetup.exe    <- OutputDir=..
 ; ===========================================================================
 #define MyAppName "MSRewardsAssistant"
-#define MyAppVersion "2.3"
+#define MyAppVersion "2.4"
 #define MyAppPublisher "MS Rewards Assistant"
 #define MyAppExeName "MSRewardsAssistant.exe"
 #define MyAppDataDir "MSRewardsAssistant"

@@ -1,6 +1,6 @@
-# Windows 安装包（Inno Setup，2.3）
+# Windows 安装包（Inno Setup，2.4）
 
-`MSRewardsAssistantSetup.exe` 由 [Inno Setup](https://jrsoftware.org/isinfo.php) 生成，是一个**自带图形安装向导**的单文件 exe：双击 → 向导 → 自动装完。它自动创建桌面图标、开始菜单程序组、卸载程序、卸载注册项（「设置 → 应用」可见），不联网、不需要同目录任何其他文件。版本号与 `config.APP_VERSION` 一致，当前为 **2.3**。
+`MSRewardsAssistantSetup.exe` 由 [Inno Setup](https://jrsoftware.org/isinfo.php) 生成，是一个**自带图形安装向导**的单文件 exe：双击 → 向导 → 自动装完。它自动创建桌面图标、开始菜单程序组、卸载程序、卸载注册项（「设置 → 应用」可见），不联网、不需要同目录任何其他文件。版本号与 `config.APP_VERSION` 一致，当前为 **2.4**。
 
 这一版的安装体验做了四件事：
 
@@ -84,7 +84,7 @@ installer\build_inno.bat "D:\Tools\ISCC.exe"    手动指定编译器路径
 
 | 段 | 关键配置 | 效果 |
 | --- | --- | --- |
-| `[Setup]` | `#define MyAppVersion "2.3"` | `AppVersion` / `VersionInfoVersion` / 向导显示版本统一为 2.3 |
+| `[Setup]` | `#define MyAppVersion "2.4"` | `AppVersion` / `VersionInfoVersion` / 向导显示版本统一为 2.4 |
 | | `PrivilegesRequired=lowest` + `PrivilegesRequiredOverridesAllowed=dialog` + `UsePreviousPrivileges=no` | 默认当前用户级、**不弹 UAC**；向导提供「为所有用户安装」选项（选它才提权），并自动支持 `/ALLUSERS` `/CURRENTUSER`；每次交互安装都显示该选择，不沿用旧模式 |
 | | `DefaultDirName={autopf}\{#MyAppName}` | auto 常量：所有用户 → Program Files，当前用户 → `%LOCALAPPDATA%\Programs`，一条配置覆盖两种模式 |
 | | `LanguageDetectionMethod=uilanguage` / `ShowLanguageDialog=no` | 按系统 UI 语言自动选中文 / 英文，不弹语言选择框 |
@@ -116,7 +116,7 @@ installer\build_inno.bat "D:\Tools\ISCC.exe"    手动指定编译器路径
 | 完成页 | 「打开 MSRewardsAssistant」复选框（默认勾选；`/SILENT` `/VERYSILENT` 不启动） |
 
 - **升级 / 覆盖安装**：`InitializeSetup` 阶段先静默卸载发现的旧版（HKCU / HKLM 都查），等卸载进程结束再复制新文件；卸载器只清 `{app}`、图标与它自己的注册项，用户数据目录原样保留。跨安装模式（当前用户 ↔ 所有用户）也能正确识别旧版并清掉，不会留两套。
-- **用户数据不会被卸载删除**：应用把 Cookie、`rewards.db`、设置写在 `%LOCALAPPDATA%\MSRewardsAssistant`（见 `rewards_assistant/config.py` 的 `base_data_dir()`），与安装目录是两条独立路径。卸载只删除它自己装进 `{app}` 的文件和它创建的图标/注册项，`[InstallDelete]` 也只针对 `{app}`；`[Code]` 会在卸载前后记录该目录状态并写进安装日志。
+- **用户数据不会被卸载删除**：应用把 Cookie、`rewards.db`、设置写在 `%LOCALAPPDATA%\MSRewardsAssistant`（见 `rewards_assistant/core/config.py` 的 `base_data_dir()`），与安装目录是两条独立路径。卸载只删除它自己装进 `{app}` 的文件和它创建的图标/注册项，`[InstallDelete]` 也只针对 `{app}`；`[Code]` 会在卸载前后记录该目录状态并写进安装日志。
 - Win10 起禁止程序化把图标固定到任务栏，所以「菜单栏图标」按标准做法落在开始菜单程序组。
 - `CloseApplications=yes` 会自动关闭正在运行的 `MSRewardsAssistant.exe`；如仍遇到文件占用提示，手动关闭程序后重试即可。
 
@@ -125,7 +125,7 @@ installer\build_inno.bat "D:\Tools\ISCC.exe"    手动指定编译器路径
 三种方式，效果一致：
 
 - 开始菜单 → `MSRewardsAssistant` → `卸载 MSRewardsAssistant`
-- 设置 → 应用 → `MSRewardsAssistant 2.3` → 卸载
+- 设置 → 应用 → `MSRewardsAssistant 2.4` → 卸载
 - 命令行：`"%LOCALAPPDATA%\Programs\MSRewardsAssistant\unins000.exe"`（所有用户安装时在 `%ProgramFiles%\MSRewardsAssistant\`）
 
 向导本身自带卸载确认页，也可以 `/VERYSILENT` 静默卸载。
@@ -171,7 +171,7 @@ powershell -ExecutionPolicy Bypass -NoProfile -File .\verify_setup.ps1 -Mode Ful
 
 | 想改什么 | 改哪里 |
 | --- | --- |
-| 版本号 | `setup.iss` 顶部 `#define MyAppVersion`（同时作用于 `AppVersion` / `VersionInfoVersion`）；同步修改 `rewards_assistant/config.py` 的 `APP_VERSION` 与 `verify_setup.ps1` 的 `$VersionExpected` |
+| 版本号 | `setup.iss` 顶部 `#define MyAppVersion`（同时作用于 `AppVersion` / `VersionInfoVersion`）；同步修改 `rewards_assistant/core/config.py` 的 `APP_VERSION` 与 `verify_setup.ps1` 的 `$VersionExpected` |
 | 显示名 / 快捷方式名 | `#define MyAppName` |
 | 图标 | `SetupIconFile` 与 `[Icons]` 的 `IconFilename` |
 | 默认不建桌面图标 | `[Tasks]` 的 `desktopicon` 加 `Flags: unchecked` |

@@ -26,11 +26,11 @@ from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel,
                                QPushButton, QScrollArea, QVBoxLayout,
                                QWidget)  # noqa: E402
 
-from rewards_assistant.config import Settings  # noqa: E402
-from rewards_assistant.storage import Store  # noqa: E402
-from rewards_assistant.ui.modern import theme, viewmodel as vm  # noqa: E402
-from rewards_assistant.ui.modern.main_window import ModernMainWindow  # noqa: E402
-from rewards_assistant.ui.modern.widgets import (CalendarCell,  # noqa: E402
+from rewards_assistant.core.config import Settings  # noqa: E402
+from rewards_assistant.core.storage import Store  # noqa: E402
+from rewards_assistant.ui import theme, viewmodel as vm  # noqa: E402
+from rewards_assistant.ui.main_window import ModernMainWindow  # noqa: E402
+from rewards_assistant.ui.widgets import (CalendarCell,  # noqa: E402
                                                   DotsRow, ProgressBar, TaskRow)
 
 OUT = ROOT / "docs" / "previews"
@@ -38,13 +38,13 @@ OUT.mkdir(parents=True, exist_ok=True)
 
 
 def seed(store: Store, day: str) -> None:
-    store.upsert_task(day, "pc_search", "今日 Bing 搜索", "搜索", 30, 24, False)
-    for i, name in enumerate(("洛杉矶温和海岸阳光", "凯恩斯大堡礁探险潜水", "可可的起源")):
+    """复刻稿的完成态：60 + 30 + 5 = 95/95 分，圆环 100%。"""
+    store.upsert_task(day, "pc_search", "今日 Bing 搜索", "搜索", 60, 60, True)
+    for i, name in enumerate(("伦敦节日街景", "开普敦阳光海岸之旅", "环保成长")):
         store.upsert_task(day, f"daily{i}", name, "每日任务", 10, 10, True)
-    for i, name in enumerate(("您听说过这则藏言吗？", "每日箴言", "完成此拼图")):
-        store.upsert_task(day, f"promo{i}", name, "更多活动", 5, 5, True)
-    store.upsert_available(day, 744, 2)
-    store.save_page_points(day, {"today": 54, "claimable": 0})
+    store.upsert_task(day, "promo0", "完成此拼图", "更多活动", 5, 5, True)
+    store.upsert_available(day, 27091, 2)
+    store.save_page_points(day, {"today": 92, "claimable": 0})
     store.refresh_day(day)
 
 
@@ -86,7 +86,7 @@ def progress_demo(app: QApplication) -> None:
     lay.setContentsMargins(12, 10, 12, 12)
     lay.setSpacing(9)
     lay.addWidget(QLabel("修复后：按容器宽度百分比绘制，100% 填满且无溢出细线"))
-    for label, value in (("每日活动   30 / 30 分", 100), ("搜索   24 / 30 分", 80)):
+    for label, value in (("每日活动   30 / 30 分", 100), ("搜索任务   60 / 60 分", 100)):
         head = QHBoxLayout()
         l = QLabel(label)
         l.setStyleSheet("font-weight:600;")
@@ -116,13 +116,13 @@ def main() -> int:
     settings.update({"ui_language": "中文", "ui_theme": "浅色"})
     # 造一个示例独立环境，让运行环境区块展示「打开 / 设为默认」两个按钮；
     # 预览进程仍是内置默认环境，因此不会误把删除键拍进示例截图。
-    from rewards_assistant import instances as _instances  # noqa: E402
+    from rewards_assistant.core import instances as _instances  # noqa: E402
     _instances.create_instance("khtao", "zh")
     seed(store, day)
     seed_history(store, date.today())
     theme.set_scheme("light")
     win = ModernMainWindow(settings=settings, store=store)
-    # 预览展示真实使用中的「已登录」态：金色文字 + 复刻奖章，与标题同字号
+    # 预览展示真实使用中的「已登录」态：白底胶囊 + 橙色人形 + 金色文字
     win._login_ok = True
     win.home.set_login_badge(True)
     assert "已登录" in win.home.login_badge.text()
@@ -130,6 +130,8 @@ def main() -> int:
     assert not win.home.login_badge.icon().isNull()
     win.resize(392, 980)
     win.show()
+    # 主窗口首屏是账户选择页；主页截图先显式切回主页。
+    win.show_home()
     settle(app, 8, 1100)
     win.grab().save(str(OUT / "home.png"))
 
@@ -251,8 +253,8 @@ def main() -> int:
     assert len(rows) == 5, rows
     for label in ("搜索轮数", "单轮耗时", "回车提交", "结果点击", "滚动屏数"):
         assert any(label in t for t in rows), (label, rows)
-    assert any("至多 16 轮" in t and "目前搜索" in t for t in rows), \
-        "默认中档应显示「至多 16 轮，根据任务进度，目前搜索 N 轮」"
+    assert any("最多 16 轮" in t and "本次" in t for t in rows), \
+        "默认中档应显示「最多 16 轮，本次 N 轮」"
     assert any("16–29 秒" in t for t in rows)
     assert any("50%" in t for t in rows) and any("35%" in t for t in rows)
     assert any("1.2 屏" in t for t in rows)
@@ -261,7 +263,7 @@ def main() -> int:
     # 低档：整组参数一起变，且经典 _collect() 透传
     sp.level_seg.changed.emit("低")
     rows_low = summary_texts(sp)
-    assert any("至多 20 轮" in t and "目前搜索" in t for t in rows_low), rows_low
+    assert any("最多 20 轮" in t and "本次" in t for t in rows_low), rows_low
     assert any("10–18 秒" in t for t in rows_low), rows_low
     assert any("35%" in t for t in rows_low) and any("20%" in t for t in rows_low)
     assert any("0.6 屏" in t for t in rows_low)
@@ -277,7 +279,7 @@ def main() -> int:
     # 高档：再切一次，5 行与经典参数同步变化
     sp.level_seg.changed.emit("高")
     rows_high = summary_texts(sp)
-    assert any("至多 12 轮" in t and "目前搜索" in t for t in rows_high), rows_high
+    assert any("最多 12 轮" in t and "本次" in t for t in rows_high), rows_high
     assert any("24–40 秒" in t for t in rows_high), rows_high
     assert any("70%" in t for t in rows_high) and any("55%" in t for t in rows_high)
     assert any("2 屏" in t for t in rows_high)
