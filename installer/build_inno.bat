@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions EnableDelayedExpansion
 REM ===========================================================================
-REM  build_inno.bat - build MSRewardsAssistantSetup.exe with Inno Setup.
+REM  build_inno.bat - build MSRewardsAssistant_<ver>_<arch>_Setup.exe
 REM
 REM  Inno Setup is the ONLY build-time tool needed. The generated Setup.exe is
 REM  completely self-contained and needs nothing at install time (no Inno
@@ -24,7 +24,18 @@ set "ICO=%ROOT%\assets\icons\app.ico"
 set "MSGEN=%ROOT%\installer\Messages.en.isl"
 set "MSGZH=%ROOT%\installer\Messages.zh.isl"
 set "DIST=%ROOT%\dist\MSRewardsAssistant"
-set "OUT=%ROOT%\MSRewardsAssistantSetup.exe"
+REM Release name carries version + CPU arch: MSRewardsAssistant_2.4_x64_Setup.exe
+set "VER=2.4"
+for /f "tokens=3 delims= " %%V in ('findstr /C:"#define MyAppVersion" "%ISS%"') do set "VER=%%~V"
+set "ARCH=x64"
+if /i "%PROCESSOR_ARCHITECTURE%"=="ARM64" set "ARCH=arm64"
+if /i "%PROCESSOR_ARCHITECTURE%"=="x86" set "ARCH=x86"
+if /i "%PROCESSOR_ARCHITEW6432%"=="AMD64" set "ARCH=x64"
+set "ARCHALLOWED=x64compatible"
+if "%ARCH%"=="arm64" set "ARCHALLOWED=arm64compatible"
+if "%ARCH%"=="x86" set "ARCHALLOWED=x86compatible"
+set "BASENAME=MSRewardsAssistant_%VER%_%ARCH%_Setup"
+set "OUT=%ROOT%\%BASENAME%.exe"
 set "NOBUILD=0"
 set "ENGLISH=0"
 set "QUIET=0"
@@ -125,7 +136,7 @@ REM ---- [4/5] Compile --------------------------------------------------------
 echo [4/5] Compiling setup.iss ...
 if exist "%OUT%" del /f /q "%OUT%" 2>nul
 pushd "%ROOT%"
-"%ISCC%" %LANGSW% %QS% "%ISS%"
+"%ISCC%" %LANGSW% %QS% /dMyOutputBaseFilename=%BASENAME% /dMyArchAllowed=%ARCHALLOWED% "%ISS%"
 set "IEC=%ERRORLEVEL%"
 popd
 if not "%IEC%"=="0" goto :compilefail
@@ -142,9 +153,9 @@ echo    The wizard offers "Install for all users" (UAC) or "Just for me" (no UAC
 echo    uninstalls any older version first (user data is kept), and shows an
 echo    "Open MSRewardsAssistant" checkbox on the finishing page.
 echo.
-echo    Silent install  : MSRewardsAssistantSetup.exe /VERYSILENT /SP- /CURRENTUSER
-echo    All users      : MSRewardsAssistantSetup.exe /VERYSILENT /SP- /ALLUSERS
-echo    Force language : MSRewardsAssistantSetup.exe /LANG=english
+echo    Silent install  : %OUT% /VERYSILENT /SP- /CURRENTUSER
+echo    All users      : %OUT% /VERYSILENT /SP- /ALLUSERS
+echo    Force language : %OUT% /LANG=english
 echo    Silent uninstall: "%%LOCALAPPDATA%%\Programs\MSRewardsAssistant\unins000.exe" /VERYSILENT
 echo.
 exit /b 0
@@ -161,7 +172,7 @@ echo   Or pass the full path explicitly:
 echo        installer\build_inno.bat "C:\Some Folder\Inno Setup 6\ISCC.exe"
 echo.
 echo   Inno Setup is needed ONLY on this build machine. The generated
-echo   MSRewardsAssistantSetup.exe has no such requirement for end users.
+echo   %OUT% has no such requirement for end users.
 goto :fail
 :noiss
 echo.

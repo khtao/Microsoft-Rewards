@@ -11,8 +11,8 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
-from rewards_assistant import browser
-from rewards_assistant.credentials import CookieStore
+from rewards_assistant.automation import browser
+from rewards_assistant.core.credentials import CookieStore
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -59,7 +59,7 @@ def test_prune_keeps_only_recent_snapshots(tmp_path, monkeypatch):
     monkeypatch.setenv("MS_REWARDS_HOME", str(tmp_path))
     made = [browser.new_automation_profile_dir() for _ in range(6)]
     browser.prune_automation_profiles(keep=3)
-    from rewards_assistant import config
+    from rewards_assistant.core import config
     left = [d for d in config.data_dir().iterdir()
             if d.is_dir() and d.name.startswith("automation_edge_profile_")]
     assert len(left) == 3
@@ -145,7 +145,7 @@ def test_closed_browser_hint_is_actionable():
 
 
 def test_geo_describe_masks_public_ip():
-    from rewards_assistant.geo import describe, mask_ip
+    from rewards_assistant.automation.geo import describe, mask_ip
 
     geo = SimpleNamespace(city="Guangzhou", region="", country="China",
                           country_code="CN", timezone="Asia/Shanghai",
@@ -156,18 +156,18 @@ def test_geo_describe_masks_public_ip():
     assert "183.62.48.142" not in out
     assert mask_ip("2001:db8:85a3::8a2e:370:7334") == "2001:db8:*:*"
     assert mask_ip("") == ""
-    geo_src = (ROOT / "rewards_assistant" / "geo.py").read_text(encoding="utf-8")
+    geo_src = (ROOT / "rewards_assistant" / "automation" / "geo.py").read_text(encoding="utf-8")
     assert "mask_ip(p.ip)" in geo_src
     assert "（{p.ip}）" not in geo_src
 
 
 def test_callers_use_unique_snapshot_and_cleanup():
-    for rel in ("rewards_assistant/api.py", "rewards_assistant/activity_worker.py"):
+    for rel in ("rewards_assistant/automation/api.py", "rewards_assistant/automation/activity_worker.py"):
         src = (ROOT / rel).read_text(encoding="utf-8")
         assert "launch_automation_edge" in src, rel
         assert "cleanup_automation_profile" in src, rel
         assert "copy_profile(" not in src, rel
-    app = (ROOT / "rewards_assistant/api.py").read_text(encoding="utf-8")
+    app = (ROOT / "rewards_assistant/automation/api.py").read_text(encoding="utf-8")
     assert "use_snapshot" not in app
     assert "automation_profile_dir()" not in app
 

@@ -10,10 +10,10 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6")
 
-from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
+from PySide6.QtWidgets import QLabel  # noqa: E402
 
-from rewards_assistant.ui.modern import theme, viewmodel as vm  # noqa: E402
-from rewards_assistant.ui.modern.widgets import (CalendarCell, CalendarGrid,  # noqa: E402
+from rewards_assistant.ui import theme, viewmodel as vm  # noqa: E402
+from rewards_assistant.ui.widgets import (CalendarCell, CalendarGrid,  # noqa: E402
                                                   DotsRow)
 
 HISTORY = [
@@ -77,11 +77,6 @@ def test_summary_labels_follow_view_unit_and_language():
 
 
 # ------------------------------------------------------------------ 控件样式
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
-
 
 def test_calendar_cell_has_three_rows_like_screenshot(qapp):
     theme.set_scheme("light")

@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from rewards_assistant import local_browser
+from rewards_assistant.automation import local_browser
 
 
 @pytest.mark.parametrize("url", ["", "javascript:alert(1)", "file:///tmp/file", "ftp://example.com", "not a url"])
@@ -59,7 +59,7 @@ def test_removed_standalone_and_search_page_entrypoints():
     assert not (root / "run.py").exists()
     assert not (root / "rewards_assistant/get_rewards.py").exists()
     assert not (root / "rewards_assistant/chengyu.txt").exists()
-    for fname in ("rewards_assistant/app.py", "rewards_assistant/ui/legacy.py"):
+    for fname in ("rewards_assistant/runtime/app.py", "rewards_assistant/ui/legacy.py"):
         source = (root / fname).read_text(encoding="utf-8")
         assert "open_bing" not in source
         assert "打开 Bing 搜索页" not in source

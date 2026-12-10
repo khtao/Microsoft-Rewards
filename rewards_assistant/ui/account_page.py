@@ -1,0 +1,558 @@
+# -*- coding: utf-8 -*-
+"""账户选择 / 创建页：主窗口页面栈的第一屏，不再是独立登录对话框。
+
+按参考界面复刻：品牌图标 + 标题 + 副标题、两个分页（选择账户 / 创建账户）、
+带积分摘要的账号卡片列表、「进入账户」主按钮、底部三张工具卡（管理账户 /
+账户排序 / 删除账户）。所有账号按名称独立保存，账号存在即可进入，不做同步
+门，也没有自动登录。
+
+本页只发信号，业务一律交给 ``ModernMainWindow``：切换别的账号要另起独立
+进程（一个进程只绑定一个账号），删除当前账号还要关掉本窗口。
+"""
+from __future__ import annotations
+
+from typing import Dict, List, Optional
+
+from PySide6.QtCore import QPointF, QSize, Qt, Signal
+from PySide6.QtGui import (QBrush, QColor, QFont, QIcon, QPainter,
+                           QPainterPath, QPen, QPixmap)
+from PySide6.QtWidgets import (
+    QButtonGroup, QFrame, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
+    QMessageBox, QPushButton, QScrollArea, QStackedWidget, QToolButton,
+    QVBoxLayout, QWidget,
+)
+
+from rewards_assistant.core import instances
+from rewards_assistant.core.config import instance_id
+from rewards_assistant.ui import theme
+
+# 五套固定外观：图形 + 配色，用户「更换图标」与创建账号都从这套里选。
+APPEARANCES = (
+    ("person", "blue", "默认头像"),
+    ("briefcase", "purple", "工作"),
+    ("leaf", "green", "出行"),
+    ("heart", "red", "家庭"),
+    ("star", "orange", "收藏"),
+)
+_COLOR_BG = {
+    "blue": "#e8f0ff", "purple": "#f1eaff", "green": "#e6f5ec",
+    "red": "#ffe9ec", "orange": "#fff1dc",
+}
+_COLOR_INK = {
+    "blue": "#2f6bff", "purple": "#7c5cff", "green": "#2f9e5f",
+    "red": "#e0454b", "orange": "#f59e0b",
+}
+
+
+def _draw_glyph(p: QPainter, icon: str, cx: float, cy: float,
+                r: float, ink: QColor) -> None:
+    """在圆底中央画白色简笔图形；全部矢量，不用 emoji / 位图素材。"""
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QBrush(ink))
+    if icon == "person":
+        p.drawEllipse(QPointF(cx, cy - r * 0.34), r * 0.30, r * 0.30)
+        path = QPainterPath()
+        path.moveTo(cx - r * 0.52, cy + r * 0.62)
+        path.quadTo(cx - r * 0.48, cy - r * 0.02, cx, cy - r * 0.02)
+        path.quadTo(cx + r * 0.48, cy - r * 0.02, cx + r * 0.52, cy + r * 0.62)
+        path.closeSubpath()
+        p.drawPath(path)
+    elif icon == "briefcase":
+        p.drawRoundedRect(int(cx - r * 0.58), int(cy - r * 0.30),
+                          int(r * 1.16), int(r * 0.86), 3, 3)
+        p.setPen(QPen(ink, max(1.0, r * 0.13)))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawArc(int(cx - r * 0.22), int(cy - r * 0.56),
+                  int(r * 0.44), int(r * 0.40), 0, 180 * 16)
+        p.setPen(QPen(QColor("#ffffff"), max(1.0, r * 0.10)))
+        p.drawLine(QPointF(cx - r * 0.58, cy + r * 0.12),
+                   QPointF(cx + r * 0.58, cy + r * 0.12))
+    elif icon == "leaf":
+        p.save()
+        p.translate(cx, cy)
+        p.rotate(-38)
+        p.drawEllipse(QPointF(0, 0), r * 0.60, r * 0.34)
+        p.setPen(QPen(QColor("#ffffff"), max(1.0, r * 0.09)))
+        p.drawLine(QPointF(-r * 0.48, r * 0.16), QPointF(r * 0.48, -r * 0.16))
+        p.restore()
+    elif icon == "heart":
+        path = QPainterPath()
+        path.moveTo(cx, cy + r * 0.55)
+        path.cubicTo(cx - r * 1.25, cy - r * 0.10,
+                     cx - r * 0.45, cy - r * 0.92, cx, cy - r * 0.28)
+        path.cubicTo(cx + r * 0.45, cy - r * 0.92,
+                     cx + r * 1.25, cy - r * 0.10, cx, cy + r * 0.55)
+        p.drawPath(path)
+    else:                                      # star
+        path = QPainterPath()
+        import math
+        for i in range(10):
+            rad = r * (0.72 if i % 2 == 0 else 0.31)
+            a = -math.pi / 2 + i * math.pi / 5
+            pt = QPointF(cx + rad * math.cos(a), cy + rad * math.sin(a))
+            if i == 0:
+                path.moveTo(pt)
+            else:
+                path.lineTo(pt)
+        path.closeSubpath()
+        p.drawPath(path)
+
+
+def account_avatar(icon: str, color: str, size: int = 44,
+                   pal: Optional[Dict[str, str]] = None) -> QPixmap:
+    """彩色圆底 + 白色简笔图形的矢量头像。"""
+    pm = QPixmap(size, size)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    bg = QColor(_COLOR_BG.get(color, _COLOR_BG["blue"]))
+    if (pal or theme.current()).get("window", "").startswith("#1"):
+        bg = bg.darker(155)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QBrush(bg))
+    p.drawEllipse(1, 1, size - 2, size - 2)
+    _draw_glyph(p, icon, size / 2, size / 2, size * 0.30,
+                QColor(_COLOR_INK.get(color, _COLOR_INK["blue"])))
+    p.end()
+    return pm
+
+
+def tool_pixmap(kind: str, pal: Dict[str, str], size: int = 26) -> QPixmap:
+    """底部三张工具卡的线条小图标：铅笔 / 上下箭头 / 垃圾桶。"""
+    pm = QPixmap(size, size)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    ink = QColor(pal["danger"] if kind == "delete" else pal["primary"])
+    pen = QPen(ink, max(1.6, size * 0.075))
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    p.setPen(pen)
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    u = size / 26.0
+    if kind == "manage":
+        p.drawLine(QPointF(5 * u, 21 * u), QPointF(19 * u, 7 * u))
+        p.drawLine(QPointF(15 * u, 5 * u), QPointF(21 * u, 11 * u))
+        p.drawLine(QPointF(5 * u, 21 * u), QPointF(8 * u, 24 * u))
+    elif kind == "sort":
+        p.drawLine(QPointF(8 * u, 4 * u), QPointF(8 * u, 22 * u))
+        p.drawLine(QPointF(4 * u, 8 * u), QPointF(8 * u, 4 * u))
+        p.drawLine(QPointF(8 * u, 4 * u), QPointF(12 * u, 8 * u))
+        p.drawLine(QPointF(18 * u, 22 * u), QPointF(18 * u, 4 * u))
+        p.drawLine(QPointF(14 * u, 18 * u), QPointF(18 * u, 22 * u))
+        p.drawLine(QPointF(18 * u, 22 * u), QPointF(22 * u, 18 * u))
+    else:
+        p.drawLine(QPointF(4 * u, 7 * u), QPointF(22 * u, 7 * u))
+        p.drawLine(QPointF(6 * u, 7 * u), QPointF(7 * u, 22 * u))
+        p.drawLine(QPointF(20 * u, 7 * u), QPointF(19 * u, 22 * u))
+        p.drawLine(QPointF(7 * u, 22 * u), QPointF(19 * u, 22 * u))
+        p.drawLine(QPointF(10 * u, 4 * u), QPointF(16 * u, 4 * u))
+        p.drawLine(QPointF(11 * u, 11 * u), QPointF(11 * u, 18 * u))
+        p.drawLine(QPointF(15 * u, 11 * u), QPointF(15 * u, 18 * u))
+    p.end()
+    return pm
+
+
+class _RadioDot(QWidget):
+    """自绘单选圆点：外圈细线，选中时中心填主题蓝。"""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setFixedSize(20, 20)
+        self._on = False
+
+    def set_on(self, on: bool) -> None:
+        self._on = bool(on)
+        self.update()
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        pal = theme.current()
+        p.setPen(QPen(QColor(pal["border"]), 1.6))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawEllipse(2, 2, 16, 16)
+        if self._on:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QBrush(QColor(pal["primary"])))
+            p.drawEllipse(6, 6, 8, 8)
+        p.end()
+
+
+class AccountCard(QFrame):
+    """一行账号：头像 / 昵称 / 「可用积分 · 今日积分」/ 单选圆点。"""
+
+    clicked = Signal(str)
+    move_requested = Signal(str, int)
+
+    def __init__(self, entry: dict, pal: Dict[str, str],
+                 reorder: bool = False, parent=None) -> None:
+        super().__init__(parent)
+        self.setObjectName("acctCard")
+        self.ident = str(entry["id"])
+        self._selected = False
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(10, 9, 10, 9)
+        lay.setSpacing(10)
+        avatar = QLabel()
+        avatar.setFixedSize(44, 44)
+        avatar.setPixmap(account_avatar(str(entry["icon"]),
+                                        str(entry["color"]), 44, pal))
+        lay.addWidget(avatar)
+
+        col = QVBoxLayout()
+        col.setSpacing(2)
+        label = str(entry["label"])
+        if entry.get("is_preferred_default") and "默认" not in label:
+            label += "  · 默认"
+        name = QLabel(label)
+        name.setObjectName("acctName")
+        f = QFont(name.font())
+        f.setPointSize(11)
+        f.setBold(True)
+        name.setFont(f)
+        col.addWidget(name)
+        av, today = entry.get("available"), entry.get("today")
+        av_txt = f"{int(av):,} 积分" if isinstance(av, int) else "-- 积分"
+        td_txt = f"今日 {int(today):,} 积分" if isinstance(today, int) else "今日 -- 积分"
+        pts = QLabel(f"{av_txt}  ·  {td_txt}")
+        pts.setObjectName("body")
+        col.addWidget(pts)
+        lay.addLayout(col, 1)
+
+        if reorder:
+            up = QPushButton("▲")
+            down = QPushButton("▼")
+            for b in up, down:
+                b.setObjectName("acctMove")
+                b.setFixedSize(24, 24)
+            up.clicked.connect(lambda: self.move_requested.emit(self.ident, -1))
+            down.clicked.connect(lambda: self.move_requested.emit(self.ident, 1))
+            lay.addWidget(up)
+            lay.addWidget(down)
+        else:
+            self.dot = _RadioDot()
+            lay.addWidget(self.dot)
+
+        # 头像 / 昵称 / 积分 / 单选圆点都是子控件，默认会吞掉鼠标按下事件，
+        # 用户点这些最显眼的位置反而选不中账号，点「进入账户」仍进默认账号。
+        # 让非按钮子控件的点击穿透到整张卡片，任意位置都能选中。
+        for child in self.findChildren(QWidget):
+            if not isinstance(child, QPushButton):
+                child.setAttribute(
+                    Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+
+    def set_selected(self, on: bool) -> None:
+        self._selected = bool(on)
+        if hasattr(self, "dot"):
+            self.dot.set_on(on)
+        pal = theme.current()
+        border = pal["primary"] if on else pal["border"]
+        self.setStyleSheet(
+            f"QFrame#acctCard {{ background: {pal['card']}; "
+            f"border: 2px solid {border}; border-radius: 12px; }}")
+
+    def mousePressEvent(self, _event) -> None:
+        self.clicked.emit(self.ident)
+
+
+class AccountPage(QWidget):
+    """账户选择 / 创建：主窗口页面栈第一屏。"""
+
+    account_entered = Signal(str)
+    account_created = Signal(str)
+    account_delete_requested = Signal(str)
+
+    def __init__(self, window=None, parent=None) -> None:
+        super().__init__(parent)
+        self.window = window
+        self._pal = theme.current()
+        self._reorder = False
+        self._selected: Optional[str] = None
+        self._cards: List[AccountCard] = []
+        self._choice_index = 0
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(16, 14, 16, 16)
+        outer.setSpacing(11)
+
+        brand = QLabel()
+        brand.setFixedSize(58, 58)
+        from rewards_assistant.ui.icons import brand_pixmap
+        brand.setPixmap(brand_pixmap(58))
+        brand.setScaledContents(True)
+        brand.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        outer.addWidget(brand, 0, Qt.AlignmentFlag.AlignHCenter)
+        title = QLabel("积分管理助手")
+        title.setObjectName("acctTitle")
+        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        outer.addWidget(title)
+
+        tabs = QHBoxLayout()
+        tabs.setSpacing(8)
+        self.tab_choose = QPushButton("选择账户")
+        self.tab_create = QPushButton("创建账户")
+        self._tabs = QButtonGroup(self)
+        for b in (self.tab_choose, self.tab_create):
+            b.setObjectName("acctTab")
+            b.setCheckable(True)
+            b.setMinimumHeight(36)
+            self._tabs.addButton(b)
+            tabs.addWidget(b, 1)
+        self.tab_choose.setChecked(True)
+        self.tab_choose.clicked.connect(lambda: self._show_page(0))
+        self.tab_create.clicked.connect(lambda: self._show_page(1))
+        outer.addLayout(tabs)
+
+        self.stack = QStackedWidget()
+        self.stack.addWidget(self._build_choose_page())
+        self.stack.addWidget(self._build_create_page())
+        outer.addWidget(self.stack, 1)
+
+        self.status = QLabel("")
+        self.status.setObjectName("body")
+        self.status.setWordWrap(True)
+        self.status.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        outer.addWidget(self.status)
+
+    def _show_page(self, index: int) -> None:
+        """内容页与顶部标签严格同步：返回选择页时标签也要跟着切回来。"""
+        self.stack.setCurrentIndex(index)
+        (self.tab_choose if index == 0 else self.tab_create).setChecked(True)
+
+    # ------------------------------------------------------------ 选择账户
+    def _build_choose_page(self) -> QWidget:
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(10)
+        head = QLabel("选择一个账户继续使用")
+        head.setObjectName("acctSection")
+        lay.addWidget(head)
+
+        self.cards_host = QWidget()
+        self.cards_lay = QVBoxLayout(self.cards_host)
+        self.cards_lay.setContentsMargins(0, 0, 0, 0)
+        self.cards_lay.setSpacing(8)
+        scroller = QScrollArea()
+        scroller.setWidgetResizable(True)
+        scroller.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroller.setWidget(self.cards_host)
+        scroller.setMinimumHeight(150)
+        lay.addWidget(scroller, 1)
+
+        self.enter_btn = QPushButton("进入账户  ▶")
+        self.enter_btn.setObjectName("primary")
+        self.enter_btn.clicked.connect(self._on_enter)
+        lay.addWidget(self.enter_btn)
+
+        tools = QHBoxLayout()
+        tools.setSpacing(7)
+        for kind, text in (
+            ("manage", "管理账户"),
+            ("sort", "账户排序"),
+            ("delete", "删除账户"),
+        ):
+            b = QToolButton()
+            b.setObjectName("acctTool")
+            b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+            b.setIcon(QIcon(tool_pixmap(kind, self._pal, 26)))
+            b.setIconSize(QSize(26, 26))
+            b.setText(text)
+            b.setMinimumHeight(60)
+            b.clicked.connect(lambda _c=False, k=kind: self._on_tool(k))
+            tools.addWidget(b, 1)
+        lay.addLayout(tools)
+        return page
+
+    # ------------------------------------------------------------ 创建账户
+    def _build_create_page(self) -> QWidget:
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(10)
+        head = QLabel("创建一个新账户")
+        head.setObjectName("acctSection")
+        lay.addWidget(head)
+
+        self.name_edit = QLineEdit()
+        self.name_edit.setObjectName("body")
+        self.name_edit.setPlaceholderText("账户名称")
+        lay.addWidget(self.name_edit)
+
+        lay.addWidget(QLabel("选择头像"))
+        looks = QHBoxLayout()
+        looks.setSpacing(7)
+        self._looks = QButtonGroup(self)
+        self._look_buttons = []
+        for i, (icon, color, _label) in enumerate(APPEARANCES):
+            b = QToolButton()
+            b.setObjectName("acctLook")
+            b.setCheckable(True)
+            b.setIcon(QIcon(account_avatar(icon, color, 40, self._pal)))
+            b.setIconSize(QSize(40, 40))
+            b.setFixedSize(50, 50)
+            b.clicked.connect(lambda _c=False, n=i: self._choose_look(n))
+            self._looks.addButton(b)
+            self._look_buttons.append(b)
+            looks.addWidget(b)
+        looks.addStretch(1)
+        lay.addLayout(looks)
+
+        self.create_btn = QPushButton("创建并进入  ▶")
+        self.create_btn.setObjectName("primary")
+        self.create_btn.clicked.connect(self._on_create)
+        lay.addWidget(self.create_btn)
+        back = QPushButton("返回选择账户")
+        back.setObjectName("acctBack")
+        back.clicked.connect(lambda: self._show_page(0))
+        lay.addWidget(back)
+        lay.addStretch(1)
+        self._choose_look(0)
+        return page
+
+    def _choose_look(self, index: int) -> None:
+        self._choice_index = index
+        for i, b in enumerate(self._look_buttons):
+            b.setChecked(i == index)
+
+    # ------------------------------------------------------------ 数据
+    def refresh(self) -> None:
+        """重建卡片列表；不持有旧控件引用，切主题重建也不会访问已删对象。"""
+        self._pal = theme.current()
+        while self.cards_lay.count():
+            item = self.cards_lay.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.setParent(None)
+                w.deleteLater()
+        self._cards = []
+        entries = instances.account_summaries()
+        ids = [str(e["id"]) for e in entries]
+        if self._selected not in ids:
+            # 本窗口绑定的账号优先；启动默认账号只是「下次点图标」的偏好，
+            # 不该在账户选择页里享有默认选中的特权。
+            cur = instance_id()
+            self._selected = (cur if cur in ids else
+                              next((str(e["id"]) for e in entries
+                                    if e.get("is_preferred_default")),
+                                   ids[0] if ids else None))
+        for e in entries:
+            card = AccountCard(e, self._pal, reorder=self._reorder)
+            card.clicked.connect(self._select)
+            card.move_requested.connect(self._on_move)
+            self.cards_lay.addWidget(card)
+            self._cards.append(card)
+        self.cards_lay.addStretch(1)
+        self._sync_selection()
+        self.enter_btn.setEnabled(bool(entries))
+        if not entries:
+            self.status.setText("还没有账户，请先创建")
+
+    def _sync_selection(self) -> None:
+        for c in self._cards:
+            c.set_selected(c.ident == self._selected)
+
+    def _select(self, ident: str) -> None:
+        if self._reorder:
+            return
+        self._selected = ident
+        self._sync_selection()
+        self.status.setText("")
+
+    def set_status(self, text: str) -> None:
+        self.status.setText(text)
+
+    def enter_widgets(self) -> list:
+        """与主页 / 设置页共用入场动画接口；账户页不叠加动画。"""
+        return []
+
+    # ------------------------------------------------------------ 动作
+    def _on_enter(self) -> None:
+        if self._selected:
+            self.account_entered.emit(self._selected)
+
+    def _on_create(self) -> None:
+        icon, color, _label = APPEARANCES[self._choice_index]
+        try:
+            entry = instances.create_instance(self.name_edit.text(),
+                                              icon=icon, color=color)
+        except (RuntimeError, OSError, ValueError) as exc:
+            QMessageBox.warning(self, "创建账户", str(exc))
+            return
+        self.name_edit.clear()
+        self.account_created.emit(str(entry["id"]))
+        self.refresh()
+        self._show_page(0)
+
+    def _on_tool(self, kind: str) -> None:
+        if kind == "sort":
+            self._reorder = not self._reorder
+            self.status.setText("点箭头调整顺序，再点一次退出"
+                                if self._reorder else "")
+            self.refresh()
+            return
+        ident = self._selected
+        if not ident:
+            self.status.setText("请先选择一个账户")
+            return
+        if kind == "manage":
+            self._manage(ident)
+        elif kind == "delete":
+            self._delete(ident)
+
+    def _manage(self, ident: str) -> None:
+        entries = {str(e["id"]): e for e in instances.list_instances()}
+        cur = entries.get(ident)
+        if cur is None:
+            return
+        name, ok = QInputDialog.getText(
+            self, "管理账户", "账户名称：", QLineEdit.EchoMode.Normal,
+            str(cur["label"]))
+        if not ok:
+            return
+        if str(name).strip():
+            instances.rename_instance(ident, str(name))
+        labels = [x[2] for x in APPEARANCES]
+        pick, ok = QInputDialog.getItem(
+            self, "管理账户", "更换图标：", labels, 0, False)
+        if ok:
+            idx = labels.index(str(pick))
+            icon, color, _ = APPEARANCES[idx]
+            instances.set_account_appearance(ident, icon, color)
+        self.refresh()
+        self.status.setText("账户资料已更新")
+
+    def _delete(self, ident: str) -> None:
+        if ident != instance_id() and instances.instance_running(ident):
+            self.status.setText("该账户正在运行，请先关闭它的窗口")
+            return
+        entries = {str(e["id"]): e for e in instances.list_instances()}
+        label = str((entries.get(ident) or {}).get("label") or ident)
+        buttons = QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+        if QMessageBox.question(
+                self, "删除账户",
+                f"将删除「{label}」的积分、设置与登录状态，不可恢复。继续？",
+                buttons, QMessageBox.StandardButton.No) != \
+                QMessageBox.StandardButton.Yes:
+            return
+        if QMessageBox.question(
+                self, "删除账户", "最后确认：立即清除该账户的全部本机数据？",
+                buttons, QMessageBox.StandardButton.No) != \
+                QMessageBox.StandardButton.Yes:
+            self.status.setText("已取消删除账户")
+            return
+        self.account_delete_requested.emit(ident)
+        self.refresh()
+
+    def _on_move(self, ident: str, delta: int) -> None:
+        if instances.set_account_order(ident, delta):
+            self.refresh()
+
+    # ------------------------------------------------------------ 主题
+    def apply_theme(self) -> None:
+        self._pal = theme.current()
+        for i, b in enumerate(self._look_buttons):
+            icon, color, _ = APPEARANCES[i]
+            b.setIcon(QIcon(account_avatar(icon, color, 40, self._pal)))
+        self.refresh()

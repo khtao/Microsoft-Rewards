@@ -19,18 +19,13 @@ from PySide6.QtCore import QEvent, QPointF, Qt
 from PySide6.QtGui import QEnterEvent
 from PySide6.QtWidgets import QApplication
 
-from rewards_assistant import app as app_mod
-from rewards_assistant import claim
-from rewards_assistant.timing import jitter, ms_text, sleep_jitter
-from rewards_assistant.ui.modern import theme, viewmodel as vm
-from rewards_assistant.ui.modern.widgets import StatCard, StatusChip
+from rewards_assistant.runtime import app as app_mod
+from rewards_assistant.automation import claim
+from rewards_assistant.automation.timing import jitter, ms_text, sleep_jitter
+from rewards_assistant.ui import theme, viewmodel as vm
+from rewards_assistant.ui.widgets import StatCard, StatusChip
 
 ROOT = Path(__file__).resolve().parents[1]
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 # ---------------------------------------------------------------- 毫秒随机
@@ -63,16 +58,16 @@ def test_sleep_jitter_waits_a_millisecond_precise_random_duration(monkeypatch):
 def test_timing_is_shared_by_every_wait_in_the_pipeline():
     base = ROOT / "rewards_assistant"
     files = {
-        "human.py": base / "human.py",
-        "api.py": base / "api.py",
-        "activity_click.py": base / "activity_click.py",
-        "activity_worker.py": base / "activity_worker.py",
-        "opener.py": base / "opener.py",
-        "claim.py": base / "claim.py",
-        "app.py": base / "app.py",
-        "entropy.py": base / "entropy.py",
-        "session.py": base / "session.py",
-        "trends.py": base / "trends.py",
+        "human.py": base / "automation" / "human.py",
+        "api.py": base / "automation" / "api.py",
+        "activity_click.py": base / "automation" / "activity_click.py",
+        "activity_worker.py": base / "automation" / "activity_worker.py",
+        "opener.py": base / "automation" / "opener.py",
+        "claim.py": base / "automation" / "claim.py",
+        "app.py": base / "runtime" / "app.py",
+        "entropy.py": base / "automation" / "entropy.py",
+        "session.py": base / "core" / "session.py",
+        "trends.py": base / "core" / "trends.py",
         "login_dialog.py": base / "ui" / "login_dialog.py",
     }
     for name, path in files.items():
@@ -104,15 +99,15 @@ def test_timing_is_shared_by_every_wait_in_the_pipeline():
 
 
 def test_opener_gap_and_countdown_are_millisecond_precise():
-    from rewards_assistant.opener import random_gap
+    from rewards_assistant.automation.opener import random_gap
     values = [random_gap(5, 10) for _ in range(60)]
     assert all(5.0 <= v <= 10.0 and round(v, 3) == v for v in values)
     assert any(v % 1 != 0 for v in values), "不再返回整数秒"
-    src = (ROOT / "rewards_assistant" / "opener.py").read_text("utf-8")
+    src = (ROOT / "rewards_assistant" / "automation" / "opener.py").read_text("utf-8")
     assert "self._timer.start(max(1, int(round(gap * 1000))))" in src
     assert "self._tick.setInterval(100)" in src
     assert "Signal(str, float)" in src
-    app_src = (ROOT / "rewards_assistant" / "app.py").read_text("utf-8")
+    app_src = (ROOT / "rewards_assistant" / "runtime" / "app.py").read_text("utf-8")
     assert "ms_text(gap)" in app_src and "ms_text(left)" in app_src
     assert "_next_sync_delay" in app_src, "自动刷新周期也带毫秒抖动"
 
@@ -169,7 +164,7 @@ def test_status_chip_green_hint_survives_progress_refresh(qapp):
 
 
 def test_home_page_wires_claim_opening_hint(qapp):
-    from rewards_assistant.ui.modern.main_window import HomePage
+    from rewards_assistant.ui.main_window import HomePage
 
     class Stub:
         lang = "zh"
@@ -187,8 +182,7 @@ def test_home_page_wires_claim_opening_hint(qapp):
     home.set_claim_opening()
     assert home.status_chip.kind() == "done"
     assert home.status_chip._label.text() == "正在打开浏览器..."
-    src = (ROOT / "rewards_assistant" / "ui" / "modern" /
-           "main_window.py").read_text("utf-8")
+    src = (ROOT / "rewards_assistant" / "ui" / "main_window.py").read_text("utf-8")
     assert "def set_claim_opening(self)" in src
     assert "self.home.set_claim_opening()" in src
 

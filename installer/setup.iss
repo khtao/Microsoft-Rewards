@@ -13,9 +13,17 @@
 ;     installer\Messages.en.isl / Messages.zh.isl   <- custom messages
 ;     ..\dist\MSRewardsAssistant\        <- PyInstaller onedir output
 ;     ..\assets\icons\app.ico           <- installer + shortcut icon
-;     ..\MSRewardsAssistantSetup.exe    <- OutputDir=..
+;     ..\MSRewardsAssistant_<ver>_<arch>_Setup.exe  <- OutputDir=..
 ; ===========================================================================
 #define MyAppName "MSRewardsAssistant"
+; build_inno.bat passes /dMyOutputBaseFilename and /dMyArchAllowed so every
+; release file carries the version and the processor requirement.
+#ifndef MyOutputBaseFilename
+  #define MyOutputBaseFilename "MSRewardsAssistant_2.4_x64_Setup"
+#endif
+#ifndef MyArchAllowed
+  #define MyArchAllowed "x64compatible"
+#endif
 #define MyAppVersion "2.4"
 #define MyAppPublisher "MS Rewards Assistant"
 #define MyAppExeName "MSRewardsAssistant.exe"
@@ -62,7 +70,8 @@ DisableProgramGroupPage=yes
 WizardStyle=modern
 
 OutputDir=..
-OutputBaseFilename=MSRewardsAssistantSetup
+OutputBaseFilename={#MyOutputBaseFilename}
+ArchitecturesAllowed={#MyArchAllowed}
 SetupIconFile=..\assets\icons\app.ico
 Compression=lzma2
 SolidCompression=yes

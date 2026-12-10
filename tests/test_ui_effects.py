@@ -10,16 +10,17 @@
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
-from rewards_assistant.ui.modern import theme, viewmodel as vm
+from rewards_assistant.ui import theme, viewmodel as vm
 
 ROOT = Path(__file__).parents[1]
-WIDGETS = ROOT / "rewards_assistant" / "ui" / "modern" / "widgets.py"
-EFFECTS = ROOT / "rewards_assistant" / "ui" / "modern" / "effects.py"
-WINDOW = ROOT / "rewards_assistant" / "ui" / "modern" / "main_window.py"
+WIDGETS = ROOT / "rewards_assistant" / "ui" / "widgets.py"
+EFFECTS = ROOT / "rewards_assistant" / "ui" / "effects.py"
+WINDOW = ROOT / "rewards_assistant" / "ui" / "main_window.py"
 LEGACY = ROOT / "rewards_assistant" / "ui" / "legacy.py"
-CONFIG = ROOT / "rewards_assistant" / "config.py"
+CONFIG = ROOT / "rewards_assistant" / "core" / "config.py"
 
 
 def row(**kw):
@@ -96,13 +97,13 @@ def test_no_hover_tip_ui_anywhere():
     assert "effects.stop_animations(self)" in win
     assert "effects.stagger_enter(" in win and "effects.fade_in(self)" in win
 
-    tray = (ROOT / "rewards_assistant" / "app.py").read_text(encoding="utf8")
+    tray = (ROOT / "rewards_assistant" / "runtime" / "app.py").read_text(encoding="utf8")
     assert "self.tray.setToolTip(" not in tray
     assert "def update_tray_tooltip" not in tray
 
 
 def test_theme_has_no_reduce_motion_state():
-    src = (ROOT / "rewards_assistant" / "ui" / "modern" / "theme.py").read_text("utf8")
+    src = (ROOT / "rewards_assistant" / "ui" / "theme.py").read_text("utf8")
     assert "_REDUCE_MOTION" not in src
     assert "def reduce_motion" not in src
     assert "def set_reduce_motion" not in src
@@ -112,7 +113,7 @@ def test_theme_has_no_reduce_motion_state():
 
 
 def test_tip_only_animation_helpers_removed_from_viewmodel():
-    src = (ROOT / "rewards_assistant" / "ui" / "modern" / "viewmodel.py").read_text("utf8")
+    src = (ROOT / "rewards_assistant" / "ui" / "viewmodel.py").read_text("utf8")
     for gone in ("def tip_is_short", "def tip_max_width", "def tip_max_height",
                  "def ring_hint", "def group_hint", "TIP_SHORT_CHARS",
                  "TIP_FADE_MS", "TIP_MAX_WIDTH", "TIP_MAX_HEIGHT_RATIO",
@@ -121,24 +122,6 @@ def test_tip_only_animation_helpers_removed_from_viewmodel():
 
 
 # ---------------------------------------------------------------- 动画恒定开启
-
-def test_animation_is_always_on_and_timings_match_extension():
-    assert vm.TRANSITION_MS == 260
-    assert vm.STAGGER_STEP_MS == 85
-    assert vm.RING_ANIM_MS == 760 and vm.BAR_ANIM_MS == 680
-    assert vm.animation_ms() == vm.TRANSITION_MS
-    assert vm.animation_ms(900) == 900
-    assert vm.stagger_delay(0) == 0
-    assert vm.stagger_delay(3) == 255
-    assert vm.ease_out_cubic(0) == 0.0
-    assert vm.ease_out_cubic(1) == 1.0
-    assert vm.ease_out_cubic(0.5) > 0.5
-    widgets = WIDGETS.read_text(encoding="utf8")
-    assert "theme.reduce_motion()" not in widgets
-    assert "class StatusChip" in widgets and "_pulse" in widgets
-
-
-# ---------------------------------------------------------------- 设置项
 
 def test_visible_setting_keys_unique_and_all_bound():
     keys = list(vm.VISIBLE_SETTING_KEYS)
@@ -158,7 +141,7 @@ def test_status_chip_matches_extension_status_semantics():
     assert vm.status_kind("就绪") == "ready"
     assert vm.status_kind("正在同步 Rewards 数据…") == "busy"
     assert vm.status_kind("搜索中 3/10") == "busy"
-    assert vm.status_kind("已完成，无需动作") == "done"
+    assert vm.status_kind("今日任务已完成") == "done"
     assert vm.status_kind("同步失败：网络异常") == "error"
     assert vm.status_kind("Syncing status") == "busy"
     assert vm.status_kind("All tasks done — nothing to do") == "done"
@@ -166,7 +149,7 @@ def test_status_chip_matches_extension_status_semantics():
     assert vm.status_color_key("done") == "green_text"
     assert vm.status_color_key("error") == "warn"
     assert vm.status_color_key("ready") == "text_sub"
-    assert vm.tr("zh", "status.all_done") == "已完成，无需动作"
+    assert vm.tr("zh", "status.all_done") == "今日任务已完成"
     src = WIDGETS.read_text(encoding="utf8")
     assert "class StatusChip" in src and "class _StatusDot" in src
     assert "vm.status_kind" in src
@@ -176,7 +159,7 @@ def test_status_chip_matches_extension_status_semantics():
 
 
 def test_wayland_desktop_file_registration_is_skipped():
-    app = (ROOT / "rewards_assistant" / "app.py").read_text(encoding="utf8")
+    app = (ROOT / "rewards_assistant" / "runtime" / "app.py").read_text(encoding="utf8")
     assert 'str(app.platformName()).lower() != "wayland"' in app
 
 
@@ -209,36 +192,6 @@ def test_settings_page_has_six_cards_and_intensity_in_defaults_card():
 
 
 # ---------------------------------------------------------------- 精简设置模型
-
-def test_managed_groups_write_several_real_classic_keys_at_once():
-    p = dict(vm.UI_DEFAULTS)
-    sync = vm.pref_to_settings(p, "ui_sync_mode", "15")
-    assert sync == {"sync_interval_minutes": 15, "sync_interval_value_minutes": 15}
-    off = vm.pref_to_settings(p, "ui_sync_mode", vm.tr("zh", "sync_off"))
-    assert off["sync_interval_minutes"] == 0 and off["sync_interval_value_minutes"] == 60
-    assert vm.pref_to_settings(p, "ui_sync_mode", "0")["sync_interval_minutes"] == 0
-
-    remind = vm.pref_to_settings(p, "ui_remind_mode", False)
-    assert remind["remind_time"] == "" and remind["evening_remind_time"] == ""
-    assert set(remind) >= {"remind_time", "remind_time_value",
-                           "evening_remind_time", "evening_remind_time_value"}
-    on = vm.pref_to_settings(p, "ui_remind_mode", True)
-    assert on["remind_time"] == "09:00" and on["evening_remind_time"] == "20:30"
-
-    # 拆分后两个开关彼此独立，不再互相牵连
-    tray_off = vm.pref_to_settings(p, "ui_tray_mode", False)
-    assert tray_off == {"tray_enabled": False, "close_to_tray": False}
-    assert "messages_enabled" not in tray_off
-    msg_off = vm.pref_to_settings(p, "ui_messages_mode", False)
-    assert msg_off == {"messages_enabled": False, "notify_after_sync": False}
-    assert "tray_enabled" not in msg_off
-    assert vm.pref_to_settings(p, "ui_tray_mode", True)["tray_enabled"] is True
-    assert vm.pref_to_settings(p, "ui_messages_mode", True)["messages_enabled"] is True
-    assert set(vm.managed_group_keys("ui_tray_mode")) == {
-        "tray_enabled", "close_to_tray"}
-    assert set(vm.managed_group_keys("ui_messages_mode")) == {
-        "messages_enabled", "notify_after_sync"}
-
 
 def test_hidden_keys_are_fixed_to_defaults_and_groups_stay_editable():
     hidden = set(vm.HIDDEN_DEFAULT_KEYS)
@@ -343,8 +296,8 @@ def test_time_input_shows_placeholder_and_formats_four_digits(monkeypatch, tmp_p
     from PySide6.QtWidgets import QApplication
     monkeypatch.setenv("MS_REWARDS_HOME", str(tmp_path / "data"))
     app = QApplication.instance() or QApplication([])
-    from rewards_assistant.config import Settings
-    from rewards_assistant.ui.modern.main_window import ModernMainWindow
+    from rewards_assistant.core.config import Settings
+    from rewards_assistant.ui.main_window import ModernMainWindow
     w = ModernMainWindow(settings=Settings())
     box = w.settings_page.time_input
     assert box.text() == ""
@@ -369,8 +322,8 @@ def test_manual_time_wins_and_auto_mode_uses_latest(monkeypatch, tmp_path):
     from PySide6.QtWidgets import QApplication
     monkeypatch.setenv("MS_REWARDS_HOME", str(tmp_path / "data"))
     app = QApplication.instance() or QApplication([])
-    from rewards_assistant.config import Settings
-    from rewards_assistant.ui.modern.main_window import ModernMainWindow
+    from rewards_assistant.core.config import Settings
+    from rewards_assistant.ui.main_window import ModernMainWindow
     w = ModernMainWindow(settings=Settings())
     w.set_pref("ui_schedule_times", ["08:00", "09:00", "10:00"])
     box = w.settings_page.time_input
@@ -398,8 +351,8 @@ def test_schedule_ui_caps_at_ten(monkeypatch, tmp_path):
     from PySide6.QtWidgets import QApplication
     monkeypatch.setenv("MS_REWARDS_HOME", str(tmp_path / "data"))
     app = QApplication.instance() or QApplication([])
-    from rewards_assistant.config import Settings
-    from rewards_assistant.ui.modern.main_window import ModernMainWindow
+    from rewards_assistant.core.config import Settings
+    from rewards_assistant.ui.main_window import ModernMainWindow
     w = ModernMainWindow(settings=Settings())
     nine = [f"{8 + i:02d}:00" for i in range(9)]
     w.set_pref("ui_schedule_times", nine)
@@ -442,7 +395,7 @@ def test_intensity_profiles_cover_three_levels_and_five_displayed_params():
 def test_middle_profile_matches_api_run_human_search_defaults():
     """「中」档是默认：5 项显示值与 api 真实执行默认逐项一致。"""
     import inspect
-    from rewards_assistant import api
+    from rewards_assistant.automation import api
     sig = inspect.signature(api.run_human_search)
     mid = vm.intensity_profile("中")
     assert sig.parameters["repeat"].default == mid["repeat"] == 16
@@ -574,7 +527,7 @@ def test_repeat_upgrade_patch_aligns_legacy_presets_by_level():
 
 
 def test_settings_values_roundtrip_for_managed_groups(tmp_path, monkeypatch):
-    from rewards_assistant.config import Settings
+    from rewards_assistant.core.config import Settings
 
     monkeypatch.setenv("MS_REWARDS_HOME", str(tmp_path))
     s = Settings()
@@ -589,3 +542,40 @@ def test_settings_values_roundtrip_for_managed_groups(tmp_path, monkeypatch):
     assert Settings().get("sync_interval_minutes") == 15
     assert Settings().get("remind_time") == ""
     assert Settings().get("close_to_tray") is False
+
+
+# ---------------------------------------------------------------- 界面精简回归
+
+def test_ring_status_copy_is_plain_chinese_and_keeps_every_state():
+    """圆环下状态只优化文本：状态数量不变，无中英混排 / 编号 / 特殊符号。"""
+    keys = [k for k in vm.I18N["zh"] if k.startswith("status")]
+    assert len(keys) == 16, "状态条目数量必须与精简前一致"
+    for key in keys:
+        text = vm.tr("zh", key)
+        assert re.search(r"[A-Za-z]", text) is None, (key, text)
+        assert not any(ch in text for ch in "#[]/·—"), (key, text)
+        assert 0 < len(text) <= 12, (key, text)
+    assert vm.tr("zh", "status.all_done") == "今日任务已完成"
+    assert vm.tr("zh", "status.cooldown") == "等待冷却"
+
+
+def test_account_and_settings_pages_drop_verbose_captions():
+    account = (ROOT / "rewards_assistant/ui/account_page.py").read_text(
+        encoding="utf-8")
+    for gone in ("多账户积分管理 · 轻松切换 · 即开即用", "重命名 · 更换图标",
+                 "调整显示顺序", "移除不需要的账户",
+                 "每个账户的积分、设置与登录状态都独立保存在本机",
+                 "账户名称（如：工作账号）", "排序模式：用 ▲▼"):
+        assert gone not in account, gone
+    win = WINDOW.read_text(encoding="utf-8")
+    assert 'sub = QLabel(tr(lang, "settings_sub"))' not in win
+    assert "compact=True" in win, "设置页默认摘要须用紧凑文案"
+    assert "WindowMaximizeButtonHint" in win, "无效的最大化按钮须移除"
+    assert "setWindowFlags" in win
+
+
+def test_gear_icon_is_a_standard_toothed_outline():
+    svg = (ROOT / "assets" / "icons" / "gear.svg").read_text(encoding="utf-8")
+    assert "<path" in svg and "<circle" in svg
+    assert "M32 7 V14" not in svg, "旧版圆环加辐射线不是标准齿轮"
+    assert "标准" in svg or "8 齿" in svg

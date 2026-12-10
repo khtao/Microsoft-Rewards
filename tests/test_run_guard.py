@@ -14,9 +14,9 @@ pytest.importorskip("PySide6")
 from PySide6.QtCore import QObject, Signal  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from rewards_assistant import app as app_mod  # noqa: E402
-from rewards_assistant.app import Application  # noqa: E402
-from rewards_assistant.ui.modern import viewmodel as vm  # noqa: E402
+from rewards_assistant.runtime import app as app_mod  # noqa: E402
+from rewards_assistant.runtime.app import Application  # noqa: E402
+from rewards_assistant.ui import viewmodel as vm  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -161,7 +161,7 @@ def test_stop_request_locks_buttons_until_threads_really_finish(wired, monkeypat
 
 
 def test_activity_completion_never_syncs_mid_run():
-    src = (ROOT / "rewards_assistant" / "app.py").read_text(encoding="utf-8")
+    src = (ROOT / "rewards_assistant" / "runtime" / "app.py").read_text(encoding="utf-8")
     body = src.split("def _on_activity_completed", 1)[1].split("\n    def ", 1)[0]
     assert "sync_now(" not in body
     assert "fetch_dashboard" not in body
@@ -172,7 +172,7 @@ def test_activity_completion_never_syncs_mid_run():
 
 
 def test_i18n_has_stop_and_blocked_sync_copy():
-    from rewards_assistant.ui.modern import viewmodel as vm
+    from rewards_assistant.ui import viewmodel as vm
     for lang in ("zh", "en"):
         assert vm.tr(lang, "stop_run")
         assert vm.tr(lang, "stopping")

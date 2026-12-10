@@ -29,11 +29,17 @@ if [[ ! -f "$DIST/_internal/assets/icons/app.svg" && ! -f "$DIST/assets/icons/ap
   exit 1
 fi
 VERSION="$(PYTHONPATH="$ROOT" python3 - <<'PY'
-from rewards_assistant.config import APP_VERSION
+from rewards_assistant.core.config import APP_VERSION
 print(APP_VERSION)
 PY
 )"
 ARCH="$(dpkg --print-architecture)"
+# 处理器要求写进包名与 control 元数据：x86-64-v2 / ARMv8-A。
+case "$ARCH" in
+  amd64) CPU_BASELINE="x86-64-v2 (SSE4.2, POPCNT)" ;;
+  arm64) CPU_BASELINE="ARMv8-A (64-bit)" ;;
+  *)     CPU_BASELINE="$ARCH (64-bit)" ;;
+esac
 OUT="$ROOT/deb-dist/ms-rewards-assistant_${VERSION}_${ARCH}.deb"
 mkdir -p "$ROOT/deb-dist"
 TMP="$(mktemp -d)"
@@ -73,6 +79,7 @@ Version: $VERSION
 Section: utils
 Priority: optional
 Architecture: $ARCH
+X-Processor-Requirement: $CPU_BASELINE
 Maintainer: MS Rewards Assistant Project <noreply@localhost>
 Depends: libglib2.0-0 | libglib2.0-0t64, libdbus-1-3 | libdbus-1-3t64, libfontconfig1, libfreetype6, libx11-6, libx11-xcb1, libxext6, libxi6, libxrender1, libxrandr2, libxcb1, libxcb-cursor0, libxcb-icccm4, libxcb-image0, libxcb-keysyms1, libxcb-randr0, libxcb-render0, libxcb-render-util0, libxcb-shape0, libxcb-shm0, libxcb-sync1, libxcb-util1, libxcb-xfixes0, libxcb-xinerama0, libxcb-xkb1, libxkbcommon0, libxkbcommon-x11-0, libegl1, libgl1
 Description: 积分管理助手（独立项目）
@@ -117,3 +124,4 @@ chmod 755 "$PKG/DEBIAN/postinst"
 dpkg-deb --root-owner-group --build "$PKG" "$OUT"
 dpkg-deb --info "$OUT"
 echo "[完成] $OUT"
+echo "[信息] 版本 $VERSION · 架构 $ARCH · 处理器要求 $CPU_BASELINE"

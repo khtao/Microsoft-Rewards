@@ -10,18 +10,18 @@ from pathlib import Path
 
 import pytest
 
-from rewards_assistant import sync as sync_mod
-from rewards_assistant.readonly_report import (
+from rewards_assistant.core import sync as sync_mod
+from rewards_assistant.core.readonly_report import (
     build_report, cards_from_rewards_html, decode_payload, is_sign_in_page,
     json_array_objects, merge_trio, num_from, parse_points_trio,
     parse_search_counter, structured_items_from, to_legacy_dashboard,
 )
-from rewards_assistant.rewards_client import parse_dashboard
-from rewards_assistant.session import (
+from rewards_assistant.core.rewards_client import parse_dashboard
+from rewards_assistant.core.session import (
     DEGRADED, SIGNED_IN, SIGNED_OUT, TRANSIENT_ERROR, PageResult,
     ReadOnlyFetcher, assert_readonly, probe, redact,
 )
-from rewards_assistant.storage import Store
+from rewards_assistant.core.storage import Store
 
 DAY = "2026-11-13"
 

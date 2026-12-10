@@ -13,8 +13,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from rewards_assistant import autostart, browser, config, instances
-from rewards_assistant.ui.modern import viewmodel as vm
+from rewards_assistant.core import autostart, config, instances; from rewards_assistant.automation import browser
+from rewards_assistant.ui import viewmodel as vm
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -73,7 +73,7 @@ def test_set_default_writes_is_default_into_that_account_only():
 
 
 def test_legacy_pointer_file_is_ignored_and_removed_by_migration():
-    from rewards_assistant import bootstrap
+    from rewards_assistant.runtime import bootstrap
     root = config.base_data_dir()
     (root / "default_instance.json").write_text(
         '{"id": "ghost"}', encoding="utf-8")
@@ -209,8 +209,7 @@ def test_launch_automation_edge_requires_credentials_by_default(monkeypatch, tmp
 # ---------------------------------------------------------------- 界面契约
 
 def test_settings_page_puts_delete_next_to_the_name():
-    win = (ROOT / "rewards_assistant" / "ui" / "modern" /
-           "main_window.py").read_text("utf-8")
+    win = (ROOT / "rewards_assistant" / "ui" / "main_window.py").read_text("utf-8")
     assert win.count('Card(number="') == 6
     assert "QInputDialog" not in win
     assert "QFontMetrics" in win
@@ -230,8 +229,7 @@ def test_settings_page_puts_delete_next_to_the_name():
 
 
 def test_delete_instance_has_two_confirmations_and_exits():
-    win = (ROOT / "rewards_assistant" / "ui" / "modern" /
-           "main_window.py").read_text("utf-8")
+    win = (ROOT / "rewards_assistant" / "ui" / "main_window.py").read_text("utf-8")
     start = win.index("    def delete_instance(self, ident: str")
     end = win.index("    # ------------------------------------------------------------ 日志 / 抓取",
                     start)

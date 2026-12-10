@@ -6,9 +6,9 @@ import copy
 import sqlite3
 from pathlib import Path
 
-from rewards_assistant import browser, config, sync
-from rewards_assistant.row_access import get_field
-from rewards_assistant.ui.modern import effects, viewmodel as vm
+from rewards_assistant.automation import browser; from rewards_assistant.core import config, sync
+from rewards_assistant.core.row_access import get_field
+from rewards_assistant.ui import effects, viewmodel as vm
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -40,7 +40,7 @@ def test_get_field_handles_row_dict_object_and_missing():
 def test_sync_and_viewmodel_share_one_accessor():
     assert sync._col is get_field
     assert vm._get is get_field
-    assert "def get_field" in _module_text("rewards_assistant/row_access.py")
+    assert "def get_field" in _module_text("rewards_assistant/core/row_access.py")
 
 
 def test_copy_defaults_matches_deepcopy_and_isolates_nested():
@@ -61,7 +61,7 @@ def test_settings_starts_from_independent_defaults():
 
 
 def test_error_classification_uses_one_matcher():
-    text = _module_text("rewards_assistant/browser.py")
+    text = _module_text("rewards_assistant/automation/browser.py")
     assert text.count("def _error_matches") == 1
     assert text.count("low = str(exc).lower()") == 1
     assert browser._error_matches(ValueError("HAS BEEN CLOSED"),
@@ -72,7 +72,7 @@ def test_error_classification_uses_one_matcher():
 
 
 def test_fade_cleanup_is_shared_by_both_animations():
-    text = _module_text("rewards_assistant/ui/modern/effects.py")
+    text = _module_text("rewards_assistant/ui/effects.py")
     assert text.count("def _clear_fade") == 1
     assert text.count("def _fade_restore") == 1
     assert text.count("_fade_restore(") >= 2
@@ -80,6 +80,6 @@ def test_fade_cleanup_is_shared_by_both_animations():
 
 
 def test_viewmodel_imports_timedelta_once():
-    text = _module_text("rewards_assistant/ui/modern/viewmodel.py")
+    text = _module_text("rewards_assistant/ui/viewmodel.py")
     assert "from datetime import date, timedelta" in text
     assert "    from datetime import" not in text

@@ -147,6 +147,11 @@ else
   VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' \
     "$APP/Contents/Info.plist" 2>/dev/null || echo "2.4")"
   ARCH="$(uname -m)"
+  if [[ "$ARCH" = "arm64" ]]; then
+    CPU_BASELINE="Apple Silicon / ARMv8-A"
+  else
+    CPU_BASELINE="Intel x86-64-v2 (SSE4.2, POPCNT)"
+  fi
   mkdir -p "$ROOT/macos-dist"
   OUT="$ROOT/macos-dist/MSRewardsAssistant_${VERSION}_${ARCH}.dmg"
   STAGE="$(mktemp -d)"
@@ -158,6 +163,7 @@ else
     -ov -format UDZO "$OUT"
   [[ -s "$OUT" ]] || fail "DMG 生成失败或为空: $OUT"
   echo "[完成] $OUT"
+  echo "[信息] 版本 $VERSION · 架构 $ARCH · 处理器要求 $CPU_BASELINE"
 fi
 
 echo "[完成] 应用包: $APP"

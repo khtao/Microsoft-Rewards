@@ -1,5 +1,5 @@
 <#
-verify_setup.ps1 - clean-system verification for MSRewardsAssistantSetup.exe
+verify_setup.ps1 - clean-system verification for MSRewardsAssistant_<ver>_<arch>_Setup.exe
 
 Runs on Windows PowerShell 5.1. NO extra modules, NO admin rights, NO network.
 Copy ONLY this script (and optionally dist_manifest.json / the setup exe) into
@@ -9,7 +9,7 @@ Typical one-shot run:
 
   powershell -ExecutionPolicy Bypass -NoProfile -File .\verify_setup.ps1 `
       -Mode Full `
-      -SetupExe "C:\Users\Public\Desktop\MSRewardsAssistantSetup.exe" `
+      -SetupExe "C:\Users\Public\Desktop\MSRewardsAssistant_<ver>_<arch>_Setup.exe" `
       -Manifest "C:\Users\Public\Desktop\dist_manifest.json"
 
 Modes:
@@ -267,7 +267,7 @@ elseif ($Mode -eq 'Uninstalled') {
 }
 elseif ($Mode -eq 'Full') {
     if (-not $SetupExe -or -not (Test-Path -LiteralPath $SetupExe)) {
-        Write-Host '[ERROR] -SetupExe must point to the built MSRewardsAssistantSetup.exe'
+        Write-Host '[ERROR] -SetupExe must point to the built MSRewardsAssistant_<ver>_<arch>_Setup.exe'
         exit 2
     }
     $SetupExe = (Resolve-Path -LiteralPath $SetupExe).Path

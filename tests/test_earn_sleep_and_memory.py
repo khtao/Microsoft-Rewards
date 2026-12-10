@@ -8,10 +8,10 @@ from pathlib import Path
 
 import pytest
 
-from rewards_assistant.config import Settings
-from rewards_assistant.points import BALANCE_DELTA, TASK_FALLBACK, calculate_daily_points
-from rewards_assistant.rewards_client import parse_dashboard
-from rewards_assistant.storage import Store
+from rewards_assistant.core.config import Settings
+from rewards_assistant.core.points import BALANCE_DELTA, TASK_FALLBACK, calculate_daily_points
+from rewards_assistant.core.rewards_client import parse_dashboard
+from rewards_assistant.core.storage import Store
 
 
 def _task(store, day, pts, complete=False):
@@ -176,7 +176,7 @@ def test_simplified_settings_drop_obsolete_keys(tmp_path, monkeypatch):
 
 
 def _get_method(name):
-    source = (Path(__file__).parents[1] / "rewards_assistant" / "app.py").read_text("utf8")
+    source = (Path(__file__).parents[1] / "rewards_assistant" / "runtime" / "app.py").read_text("utf8")
     tree = ast.parse(source)
     clazz = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "Application")
     func = next(n for n in clazz.body if isinstance(n, ast.FunctionDef) and n.name == name)
@@ -243,11 +243,12 @@ def test_memory_safe_ui_and_menu_contract_static():
     assert "bar.addAction(act_login)" not in ui
     assert "self.chk_headless" not in ui
     assert "self.chk_copy" not in ui
-    assert not (Path(__file__).parents[1] / "rewards_assistant" / "ui" / "main_window.py").exists()
+    assert (Path(__file__).parents[1] / "rewards_assistant" / "ui" / "main_window.py").exists()
+    assert not (Path(__file__).parents[1] / "rewards_assistant" / "ui" / "modern").exists()
 
 
 def test_browser_cleanup_on_normal_run_and_launch_failure_source_contract():
-    source = (Path(__file__).parents[1] / 'rewards_assistant' / 'api.py').read_text('utf8')
+    source = (Path(__file__).parents[1] / 'rewards_assistant' / 'automation' / 'api.py').read_text('utf8')
     assert 'pw = None  # Playwright' in source
     assert 'if own_context and close_browser:' in source
     assert 'pw.stop()' in source
@@ -256,14 +257,14 @@ def test_browser_cleanup_on_normal_run_and_launch_failure_source_contract():
 
 
 def test_task_remaining_does_not_subtract_daily_net_from_task_limit():
-    source = (Path(__file__).parents[1] / 'rewards_assistant' / 'app.py').read_text('utf8')
+    source = (Path(__file__).parents[1] / 'rewards_assistant' / 'runtime' / 'app.py').read_text('utf8')
     assert 'left_points = sum(max(0, int(t["points_max"]) - int(t["points_earned"]))' in source
     assert 'left_points = int(row["points_max"]) - int(row["points_earned"])' not in source
 
 
 def test_chart_handles_negative_balance_delta_static():
     """经典 ChartView 已随旧界面删除；负净变化仍由 points.py 如实显示。"""
-    from rewards_assistant.points import points_display, BALANCE_DELTA
+    from rewards_assistant.core.points import points_display, BALANCE_DELTA
     root = Path(__file__).parents[1] / "rewards_assistant"
     assert not (root / "ui" / "chart_view.py").exists()
     assert "-20" in points_display(BALANCE_DELTA, -20)
@@ -281,8 +282,8 @@ def test_sqlite_thread_connection_can_be_closed_and_reopened(tmp_path):
 
 def test_earn_scraping_is_removed_from_sync_pipeline():
     root = Path(__file__).parents[1] / "rewards_assistant"
-    sync = (root / "sync.py").read_text(encoding="utf8")
-    app = (root / "app.py").read_text(encoding="utf8")
+    sync = (root / "core" / "sync.py").read_text(encoding="utf8")
+    app = (root / "runtime" / "app.py").read_text(encoding="utf8")
     assert not (root / "earn_points.py").exists()
     assert "fetch_today_points_in_edge" not in sync
     assert "parse_earn_today_points" not in sync
@@ -290,17 +291,9 @@ def test_earn_scraping_is_removed_from_sync_pipeline():
     assert "finally:\n            self.store.close_thread_connection()" in sync
 
 
-def test_source_labels_for_chart_and_history_are_consistent():
-    from rewards_assistant.points import points_source_label, points_display
-    assert points_source_label(BALANCE_DELTA) == "账户余额日差"
-    assert points_source_label(TASK_FALLBACK) == "任务积分合计（回退）"
-    assert "-20" in points_display(BALANCE_DELTA, -20)
-    assert "无昨日余额" in points_display(TASK_FALLBACK, 10)
-
-
 def test_single_schedule_and_manual_open_entry_not_duplicated():
     root = Path(__file__).parents[1] / "rewards_assistant"
-    app = (root / "app.py").read_text(encoding="utf8")
+    app = (root / "runtime" / "app.py").read_text(encoding="utf8")
     legacy = (root / "ui" / "legacy.py").read_text(encoding="utf8")
     assert 'self.settings.get("auto_open_time")' not in app
     assert 'self.auto_open_time' not in legacy

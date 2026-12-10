@@ -8,7 +8,7 @@
     session_end done                      <- 失败却写 done
     error Traceback (most recent call last):
       File "rewards_assistant/ui/legacy.py", line 67, in run
-      File "rewards_assistant/api.py", line 270, in run_human_search   <- 到此为止
+      File "rewards_assistant/automation/api.py", line 270, in run_human_search   <- 到此为止
 
 根因有两层：``runner.log`` 把 detail 截到 200 字符，而 ``format_exc`` 的
 异常原因在最后一行；``ActionLogger.close()`` 又无条件写 ``session_end done``。
@@ -18,8 +18,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from rewards_assistant import api, browser
-from rewards_assistant.credentials import CookieStore
+from rewards_assistant.automation import api, browser
+from rewards_assistant.core.credentials import CookieStore
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -201,7 +201,7 @@ def test_worker_error_log_is_single_line_with_reason(tmp_path, monkeypatch):
 
 
 def test_runner_log_limit_keeps_full_reason():
-    mw = (ROOT / "rewards_assistant" / "ui" / "modern" / "main_window.py").read_text("utf-8")
+    mw = (ROOT / "rewards_assistant" / "ui" / "main_window.py").read_text("utf-8")
     assert "self.runner.log.connect(lambda a, d: self.log(f\"{a} {d}\".strip()[:500]))" in mw
     assert "[:200]" not in mw
     lg = (ROOT / "rewards_assistant" / "ui" / "legacy.py").read_text("utf-8")
@@ -210,7 +210,7 @@ def test_runner_log_limit_keeps_full_reason():
 
 
 def test_api_success_path_closes_with_ok():
-    src = (ROOT / "rewards_assistant" / "api.py").read_text("utf-8")
+    src = (ROOT / "rewards_assistant" / "automation" / "api.py").read_text("utf-8")
     assert 'logger.close("ok")' in src
     assert 'logger("browser_error", reason[:400])' in src
     assert 'logger.close("error", reason[:200])' in src
@@ -219,7 +219,7 @@ def test_api_success_path_closes_with_ok():
 
 def test_mid_run_finally_distinguishes_error_from_ok():
     """主循环中途抛异常时，finally 不能再无条件写 session_end ok。"""
-    src = (ROOT / "rewards_assistant" / "api.py").read_text("utf-8")
+    src = (ROOT / "rewards_assistant" / "automation" / "api.py").read_text("utf-8")
     assert "pending_exc = sys.exc_info()[1]" in src
     assert 'logger("run_error", why)' in src
     assert 'logger.close("error", why)' in src
