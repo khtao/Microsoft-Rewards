@@ -19,15 +19,15 @@ import json
 import zipfile
 from pathlib import Path
 
-from rewards_assistant.core.readonly_report import (
+from rewards_assistant.readonly_report import (
     build_report, cards_from_rewards_html, is_sign_in_page, structured_items_from,
     to_legacy_dashboard,
 )
-from rewards_assistant.core.rewards_client import parse_dashboard
-from rewards_assistant.core.session import (
+from rewards_assistant.rewards_client import parse_dashboard
+from rewards_assistant.session import (
     PageResult, SIGNED_IN, is_sign_in_page as session_is_sign_in_page, probe,
 )
-from rewards_assistant.core.sync import rows_from_report
+from rewards_assistant.sync import rows_from_report
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -232,7 +232,7 @@ class _FakeFetcher:
 
 
 def _run_capture(monkeypatch, tmp_path, dash: PageResult, earn: PageResult):
-    from rewards_assistant.ui import main_window as mw
+    from rewards_assistant.ui.modern import main_window as mw
 
     monkeypatch.setattr(mw, "default_fetcher",
                         lambda: _FakeFetcher(dash, earn))
@@ -295,7 +295,8 @@ def test_capture_zip_writes_placeholder_when_page_has_no_html(tmp_path, monkeypa
 
 
 def test_capture_runner_no_longer_filters_by_usable():
-    src = (ROOT / "rewards_assistant" / "ui" / "main_window.py").read_text("utf-8")
+    src = (ROOT / "rewards_assistant" / "ui" / "modern" /
+           "main_window.py").read_text("utf-8")
     block = src.split("class CaptureRunner")[1].split("class HomePage")[0]
     assert "if r.usable and r.html" not in block
     assert "for path in ALLOWED_PATHS:" in block
@@ -364,8 +365,8 @@ def test_dashboard_promo_footer_does_not_cause_intermittent_task_loss(tmp_path,
     两次同步落库结果完全一致。
     """
     monkeypatch.setenv("MS_REWARDS_HOME", str(tmp_path))
-    from rewards_assistant.core import sync as sync_mod
-    from rewards_assistant.core.storage import Store
+    from rewards_assistant import sync as sync_mod
+    from rewards_assistant.storage import Store
 
     day = "2026-11-21"
     earn = _earn_page(ACTIVITY_CARDS, counter_max=60, counter_progress=60)

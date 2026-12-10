@@ -14,6 +14,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6")
 
 from PySide6.QtGui import QImage, QPainter  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from rewards_assistant.ui import login_guide as lg  # noqa: E402
 
@@ -22,6 +23,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def src(rel: str) -> str:
     return (ROOT / rel).read_text("utf-8")
+
+
+@pytest.fixture(scope="module")
+def qapp():
+    return QApplication.instance() or QApplication([])
 
 
 # ---------------------------------------------------------------- 文字压缩
@@ -62,7 +68,7 @@ def test_no_gif_decoder_dependency():
 
 
 def test_render_frame_is_nonblank(qapp):
-    from rewards_assistant.ui import theme
+    from rewards_assistant.ui.modern import theme
 
     for scheme in ("light", "dark"):
         theme.set_scheme(scheme)
@@ -111,7 +117,7 @@ def test_widget_animates_and_can_freeze(qapp):
 
 def test_dialog_hosts_the_guide(qapp, tmp_path, monkeypatch):
     from rewards_assistant.ui.login_dialog import LoginDialog
-    from rewards_assistant.ui import theme
+    from rewards_assistant.ui.modern import theme
 
     # 隔离实例目录：确保「从未同步过」这条回落真的被走到，不被本机记录影响
     monkeypatch.setenv("MS_REWARDS_HOME", str(tmp_path))
@@ -134,7 +140,7 @@ def test_dialog_hosts_the_guide(qapp, tmp_path, monkeypatch):
 
 def test_status_uses_theme_colors(qapp, tmp_path, monkeypatch):
     from rewards_assistant.ui.login_dialog import LoginDialog
-    from rewards_assistant.ui import theme
+    from rewards_assistant.ui.modern import theme
 
     monkeypatch.setenv("MS_REWARDS_HOME", str(tmp_path))
     theme.set_scheme("dark")
@@ -147,3 +153,32 @@ def test_status_uses_theme_colors(qapp, tmp_path, monkeypatch):
     dlg.deleteLater()
     theme.set_scheme("light")
 
+
+# ---------------------------------------------------------------- 交付物
+
+def test_export_script_exists_and_emits_gif():
+    text = src("tools/render_login_guide.py")
+    assert 'login_flow.gif' in text
+    assert "save_all=True" in text
+    assert "render_frame_image" in text
+    assert "freeze(" in text
+    assert "login_dialog_dark.png" in text
+
+
+def test_exported_previews_are_present():
+    prev = ROOT / "docs" / "previews"
+    gif = prev / "login_flow.gif"
+    assert gif.is_file() and gif.stat().st_size > 10_000
+    assert gif.read_bytes()[:6] in (b"GIF87a", b"GIF89a")
+    for name in ("login_flow.png", "login_dialog.png",
+                 "login_dialog_dark.png"):
+        f = prev / name
+        assert f.is_file() and f.stat().st_size > 5_000, name
+    try:
+        from PIL import Image
+
+        with Image.open(gif) as im:
+            assert im.n_frames >= 25
+            assert im.size == (560, 232)
+    except ImportError:
+        pass

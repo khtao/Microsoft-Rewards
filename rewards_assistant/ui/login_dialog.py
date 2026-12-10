@@ -26,16 +26,16 @@ from PySide6.QtWidgets import (
     QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout,
 )
 
-from rewards_assistant.core.auth import AuthManager
-from rewards_assistant.core.config import LOGIN_WINDOW_SECONDS
-from rewards_assistant.automation.timing import jitter
-from rewards_assistant.core import sync_state
-from rewards_assistant.core.credentials import CookieStore
-from rewards_assistant.core.session import (
+from ..auth import AuthManager
+from ..config import LOGIN_WINDOW_SECONDS
+from ..timing import jitter
+from .. import sync_state
+from ..credentials import CookieStore
+from ..session import (
     DEGRADED, SIGNED_IN, SIGNED_OUT, TRANSIENT_ERROR, ProfileBusyError,
     login_poll_state, profile_guard, short_error,
 )
-from rewards_assistant.ui.login_guide import LoginGuideWidget, guide_palette
+from .login_guide import LoginGuideWidget, guide_palette
 
 BASE = "https://rewards.bing.com"
 
@@ -112,7 +112,7 @@ class LoginWorker(QThread):
         try:
             from playwright.sync_api import sync_playwright
 
-            from rewards_assistant.core.config import profile_dir
+            from ..config import profile_dir
 
             with profile_guard(profile_dir()):
                 with sync_playwright() as pw:
@@ -168,7 +168,7 @@ class LogoutWorker(QThread):
 
     def run(self) -> None:
         try:
-            from rewards_assistant.core.session import clear_local_session
+            from ..session import clear_local_session
 
             clear_local_session()
             self.done.emit("已清除本地会话；历史积分数据不受影响。")

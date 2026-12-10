@@ -66,7 +66,7 @@ def opener_module(monkeypatch):
     core.Signal = Signal
     monkeypatch.setitem(sys.modules, "PySide6", qt)
     monkeypatch.setitem(sys.modules, "PySide6.QtCore", core)
-    path = Path(__file__).resolve().parents[1] / "rewards_assistant" / "automation" / "opener.py"
+    path = Path(__file__).resolve().parents[1] / "rewards_assistant" / "opener.py"
     spec = importlib.util.spec_from_file_location("_opener_isolated", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

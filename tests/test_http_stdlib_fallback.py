@@ -15,8 +15,8 @@ import urllib.request
 from types import SimpleNamespace
 
 
-from rewards_assistant.core import session
-from rewards_assistant.core.credentials import CookieStore
+from rewards_assistant import session
+from rewards_assistant.credentials import CookieStore
 
 HTML = '<html><h2>每日活动</h2><p>可用积分 22719</p></html>'
 

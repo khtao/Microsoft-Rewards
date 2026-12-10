@@ -5,8 +5,8 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from rewards_assistant.automation import browser
-from rewards_assistant.core.credentials import CookieStore
+from rewards_assistant import browser
+from rewards_assistant.credentials import CookieStore
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -27,7 +27,7 @@ def _seed_cookies(tmp_path, monkeypatch):
 
 def test_automation_profile_is_fresh_empty_and_isolated(tmp_path, monkeypatch):
     monkeypatch.setenv("MS_REWARDS_HOME", str(tmp_path))
-    from rewards_assistant.core import config
+    from rewards_assistant import config
     config.clear_path_cache()
     assert browser.app_profile_dir() == config.data_dir() / "browser_profile"
     snap = browser.new_automation_profile_dir()
@@ -102,14 +102,14 @@ def test_browser_error_hint_never_leaks_local_paths():
 
 
 def test_automation_callers_no_longer_reference_profile_copy():
-    aw = (ROOT / "rewards_assistant" / "automation" / "activity_worker.py").read_text(encoding="utf-8")
-    api = (ROOT / "rewards_assistant" / "automation" / "api.py").read_text(encoding="utf-8")
+    aw = (ROOT / "rewards_assistant" / "activity_worker.py").read_text(encoding="utf-8")
+    api = (ROOT / "rewards_assistant" / "api.py").read_text(encoding="utf-8")
     for src in (aw, api):
         assert "launch_automation_edge" in src
         assert "cleanup_automation_profile" in src
         assert "copy_profile(" not in src
         assert "default_profile_dir()" not in src
-    b = (ROOT / "rewards_assistant" / "automation" / "browser.py").read_text(encoding="utf-8")
+    b = (ROOT / "rewards_assistant" / "browser.py").read_text(encoding="utf-8")
     assert "def new_automation_profile_dir" in b
     assert "def launch_automation_edge" in b
     assert "def inject_saved_cookies" in b
@@ -131,8 +131,8 @@ def test_exe_icon_is_embedded_in_spec():
 
 
 def test_main_window_width_is_fixed_and_status_wraps():
-    mw = (ROOT / "rewards_assistant" / "ui" / "main_window.py").read_text(encoding="utf-8")
-    widgets = (ROOT / "rewards_assistant" / "ui" / "widgets.py").read_text(encoding="utf-8")
+    mw = (ROOT / "rewards_assistant" / "ui" / "modern" / "main_window.py").read_text(encoding="utf-8")
+    widgets = (ROOT / "rewards_assistant" / "ui" / "modern" / "widgets.py").read_text(encoding="utf-8")
     assert "setFixedWidth(392)" in mw
     assert "QEvent.Type.WindowStateChange" in mw
     assert "browser_error_hint" in mw
@@ -143,7 +143,7 @@ def test_main_window_width_is_fixed_and_status_wraps():
 
 def test_activity_worker_turns_old_launch_error_into_short_hint(tmp_path, monkeypatch):
     """回归截图里的「运行失败: Error: [('C:\\Users...Permission denied')]」。"""
-    from rewards_assistant.automation import activity_worker as aw
+    from rewards_assistant import activity_worker as aw
     raw = ("Error: [('C:\\Users\\86155\\AppData\\Local\\Microsoft\\Edge\\"
            "User Data\\Profile 1\\LOCK', 'snap', '[Errno 13] Permission denied')]")
     monkeypatch.setattr(aw, "launch_automation_edge",

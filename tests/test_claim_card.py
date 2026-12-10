@@ -22,13 +22,19 @@ from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from rewards_assistant.runtime import app as app_mod
-from rewards_assistant.automation import browser, claim
-from rewards_assistant.automation.claim import ClaimUnavailable
-from rewards_assistant.core.config import ENV_INSTANCE
-from rewards_assistant.core.credentials import CookieStore
-from rewards_assistant.core.session import PageResult
-from rewards_assistant.ui.widgets import StatCard
+from rewards_assistant import app as app_mod
+from rewards_assistant import browser, claim
+from rewards_assistant.claim import ClaimUnavailable
+from rewards_assistant.config import ENV_INSTANCE
+from rewards_assistant.credentials import CookieStore
+from rewards_assistant.session import PageResult
+from rewards_assistant.ui.modern.widgets import StatCard
+
+
+@pytest.fixture(scope="module")
+def qapp():
+    app = QApplication.instance() or QApplication([])
+    return app
 
 
 class FakeStore:
@@ -324,7 +330,7 @@ def test_stat_card_is_inert_until_clickable(qapp):
 
 
 def test_other_stat_cards_never_become_clickable(qapp):
-    from rewards_assistant.ui.main_window import HomePage
+    from rewards_assistant.ui.modern.main_window import HomePage
 
     class Stub:
         lang = "zh"
@@ -351,7 +357,7 @@ def test_other_stat_cards_never_become_clickable(qapp):
 
 
 def test_window_wiring_static_contract():
-    from rewards_assistant.ui import main_window
+    from rewards_assistant.ui.modern import main_window
     src = Path(main_window.__file__).read_text("utf-8")
     assert "self.card_claimable.clicked.connect(self.claim_requested.emit)" in src
     assert "def _on_claim_requested(self)" in src

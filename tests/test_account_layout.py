@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from rewards_assistant.runtime import bootstrap; from rewards_assistant.core import config, instances
+from rewards_assistant import bootstrap, config, instances
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -32,6 +32,12 @@ def _isolated_home(tmp_path, monkeypatch):
     config._preferred_default_for.cache_clear()
     yield
     config._preferred_default_for.cache_clear()
+
+
+@pytest.fixture
+def qapp():
+    from PySide6.QtWidgets import QApplication
+    return QApplication.instance() or QApplication([])
 
 
 def _src(rel: str) -> str:
@@ -145,13 +151,13 @@ def test_concurrent_account_dir_without_meta_is_never_moved(tmp_path, monkeypatc
 def test_entry_runs_migration_before_any_instance_home(monkeypatch):
     src = _src("rewards_assistant/__main__.py")
     i_migrate = src.index("    bootstrap.migrate_layout()")
-    i_config = src.index("    from rewards_assistant.core.config import instance_home")
+    i_config = src.index("    from rewards_assistant.config import instance_home")
     i_home = src.index("cache = instance_home()")
     assert i_migrate < i_config < i_home
 
 
 def test_legacy_default_items_are_whitelisted():
-    from rewards_assistant.runtime.bootstrap import _is_legacy_default_item
+    from rewards_assistant.bootstrap import _is_legacy_default_item
     for name in ("rewards.db", "debug.log", "settings.json",
                  "session_cookies.bin", "browser_profile", "cache",
                  "automation_edge_profile_123_456_abcd"):
@@ -206,7 +212,7 @@ def test_spawn_only_carries_instance_flag(monkeypatch):
 
 def test_manual_instance_ignores_legacy_gate_flags(monkeypatch):
     from rewards_assistant import __main__ as entry
-    import rewards_assistant.runtime.app as app_mod
+    import rewards_assistant.app as app_mod
     seen = {}
     monkeypatch.setattr(app_mod, "main", lambda argv: seen.update(
         env=os.environ.get(config.ENV_INSTANCE)) or 0)
@@ -216,17 +222,17 @@ def test_manual_instance_ignores_legacy_gate_flags(monkeypatch):
 
 
 def test_no_auto_login_anywhere_in_runtime_code():
-    for rel in ("rewards_assistant/core/instances.py", "rewards_assistant/runtime/app.py",
+    for rel in ("rewards_assistant/instances.py", "rewards_assistant/app.py",
                 "rewards_assistant/__main__.py",
-                "rewards_assistant/ui/main_window.py",
-                "rewards_assistant/ui/account_page.py",
-                "rewards_assistant/ui/viewmodel.py"):
+                "rewards_assistant/ui/modern/main_window.py",
+                "rewards_assistant/ui/modern/account_page.py",
+                "rewards_assistant/ui/modern/viewmodel.py"):
         assert "auto_login" not in _src(rel), rel
     # 启动器只保留「迁移时清掉旧字段」这一处历史兼容代码
-    boot = _src("rewards_assistant/runtime/bootstrap.py")
+    boot = _src("rewards_assistant/bootstrap.py")
     assert 'obj.pop("auto_login", None)' in boot
     assert boot.count("auto_login") == 2, "只允许迁移清理这一处历史兼容"
-    assert "AccountPickerDialog" not in _src("rewards_assistant/runtime/app.py")
+    assert "AccountPickerDialog" not in _src("rewards_assistant/app.py")
     assert not (ROOT / "rewards_assistant/ui/account_picker.py").exists()
     assert not (ROOT / "rewards_assistant/ui/login_page.py").exists()
 
@@ -234,14 +240,14 @@ def test_no_auto_login_anywhere_in_runtime_code():
 # ---------------------------------------------------------------- 账户页
 
 def test_account_page_is_in_main_window_stack():
-    win = _src("rewards_assistant/ui/main_window.py")
+    win = _src("rewards_assistant/ui/modern/main_window.py")
     assert "self.account_page = AccountPage(self)" in win
     assert "self.stack.addWidget(self.account_page)" in win
     assert "def show_accounts(self)" in win
     assert "def enter_account(self" in win
     assert "def on_account_created(self" in win
     assert "account_delete_requested.connect" in win
-    page = _src("rewards_assistant/ui/account_page.py")
+    page = _src("rewards_assistant/ui/modern/account_page.py")
     for needle in ("选择账户", "创建账户", "进入账户", "管理账户",
                    "账户排序", "删除账户", "APPEARANCES"):
         assert needle in page, needle
@@ -249,8 +255,8 @@ def test_account_page_is_in_main_window_stack():
 
 
 def test_account_page_smoke(qapp):
-    from rewards_assistant.ui.account_page import AccountPage
-    from rewards_assistant.ui import theme
+    from rewards_assistant.ui.modern.account_page import AccountPage
+    from rewards_assistant.ui.modern import theme
     theme.set_scheme("light")
     instances.ensure_current_meta()
     made = instances.create_instance("工作账号", "zh", icon="leaf", color="green")
@@ -272,7 +278,7 @@ def test_account_page_smoke(qapp):
 
 
 def test_account_page_create_emits_new_id(qapp):
-    from rewards_assistant.ui.account_page import AccountPage
+    from rewards_assistant.ui.modern.account_page import AccountPage
     instances.ensure_current_meta()
     page = AccountPage()
     page.refresh()
@@ -291,7 +297,7 @@ def test_account_page_create_emits_new_id(qapp):
 
 
 def test_account_summaries_include_points_without_touching_other_dbs():
-    from rewards_assistant.core.storage import Store
+    from rewards_assistant.storage import Store
     instances.ensure_current_meta()
     made = instances.create_instance("工作账号", "zh")
     Store()                                     # 当前账号建表
@@ -347,9 +353,15 @@ def test_entrypoint_pins_instance_and_has_private_cache():
 
 def test_spec_registers_account_page_not_login_pages():
     src = _src("MSRewardsAssistant.spec")
-    assert "rewards_assistant.ui.account_page" in src
+    assert "rewards_assistant.ui.modern.account_page" in src
     assert "rewards_assistant.ui.account_picker" not in src
     assert "rewards_assistant.ui.login_page" not in src
+
+
+def test_docs_describe_merged_account_page():
+    arch = _src("docs/ARCHITECTURE.md")
+    assert "账户选择" in arch and "自动登录" not in arch
+    assert "--picker" not in arch and "account_picker.py" not in arch
 
 
 def test_blogs_show_the_account_page_preview():
@@ -377,10 +389,10 @@ def test_blogs_show_the_account_page_preview():
 
 def test_main_window_starts_on_account_page_and_can_enter(qapp):
     """主窗口首屏就是账户选择页；进入当前账号切主页，设置里能切回来。"""
-    from rewards_assistant.core.config import Settings
-    from rewards_assistant.core.storage import Store
-    from rewards_assistant.ui import theme
-    from rewards_assistant.ui.main_window import ModernMainWindow
+    from rewards_assistant.config import Settings
+    from rewards_assistant.storage import Store
+    from rewards_assistant.ui.modern import theme
+    from rewards_assistant.ui.modern.main_window import ModernMainWindow
 
     theme.set_scheme("light")
     instances.ensure_current_meta()
@@ -398,9 +410,9 @@ def test_main_window_starts_on_account_page_and_can_enter(qapp):
 
 def test_calendar_nav_is_wired_to_window_signals(qapp):
     """日历导航按钮接到主窗口的月份切换，边界由月份集合决定。"""
-    from rewards_assistant.core.config import Settings
-    from rewards_assistant.core.storage import Store
-    from rewards_assistant.ui.main_window import ModernMainWindow
+    from rewards_assistant.config import Settings
+    from rewards_assistant.storage import Store
+    from rewards_assistant.ui.modern.main_window import ModernMainWindow
 
     instances.ensure_current_meta()
     win = ModernMainWindow(settings=Settings(), store=Store())
@@ -414,5 +426,5 @@ def test_calendar_nav_is_wired_to_window_signals(qapp):
     nav.next_btn.click()
     assert calls == [-1, 1]
     assert "step_calendar_month" in _src(
-        "rewards_assistant/ui/main_window.py")
+        "rewards_assistant/ui/modern/main_window.py")
     win.close()

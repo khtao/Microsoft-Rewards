@@ -23,11 +23,3 @@ def pytest_collection_modifyitems(config, items):
     for item in items:
         if any(item.nodeid.startswith(prefix) for prefix in GUI_TEST_FILES):
             item.add_marker(marker)
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    """全局唯一 Qt 应用实例；各测试模块不再重复定义同名夹具。"""
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    qtw = pytest.importorskip("PySide6.QtWidgets")
-    return qtw.QApplication.instance() or qtw.QApplication([])

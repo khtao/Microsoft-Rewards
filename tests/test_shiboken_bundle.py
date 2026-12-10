@@ -78,6 +78,11 @@ def test_windows_build_guards_shiboken_dll():
     assert "goto :fail" in src
 
 
+def test_architecture_documents_the_failure_and_fix():
+    src = _read("docs/ARCHITECTURE.md")
+    assert "libshiboken6" in src or "shiboken6" in src
+
+
 def test_runtime_bundle_has_real_flat_lib_when_built():
     """构建产物存在时做真校验；源码包（无 dist）时跳过。"""
     internal = ROOT / "dist" / "MSRewardsAssistant" / "_internal"

@@ -15,9 +15,9 @@ pytest.importorskip("PySide6")
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from rewards_assistant.core import autostart # noqa: E402
-from rewards_assistant.runtime.app import Application  # noqa: E402
-from rewards_assistant.ui.main_window import ModernMainWindow  # noqa: E402
+from rewards_assistant import autostart  # noqa: E402
+from rewards_assistant.app import Application  # noqa: E402
+from rewards_assistant.ui.modern import ModernMainWindow  # noqa: E402
 
 
 @pytest.fixture
@@ -60,7 +60,7 @@ def test_primary_and_tray_share_exact_classic_entrypoint(wired, monkeypatch):
     assert calls == ["run", "run"]
 
     # 断言 app.py 里的托盘动作仍然指向同一个按钮
-    app_src = (Path(__file__).parents[1] / "rewards_assistant" / "runtime" / "app.py").read_text("utf8")
+    app_src = (Path(__file__).parents[1] / "rewards_assistant" / "app.py").read_text("utf8")
     assert "self.act_tray_run.triggered.connect(self._on_tray_run)" in app_src
     assert "self.window.quick.tasks_btn.click()" in app_src
     assert "self.window.stop_running()" in app_src
@@ -92,7 +92,8 @@ def test_search_panel_collect_is_wired_to_controller(wired):
     assert "keyword_sources" in params
     # run_pending_tasks 的经典实现使用 self.search._collect()
     assert "self.search._collect()" in (
-        Path(__file__).parents[1] / "rewards_assistant" / "ui" / "main_window.py").read_text("utf8")
+        Path(__file__).parents[1] / "rewards_assistant" / "ui" / "modern" /
+        "main_window.py").read_text("utf8")
 
 
 def test_settings_write_real_classic_keys(wired, monkeypatch):

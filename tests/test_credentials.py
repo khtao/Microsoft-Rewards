@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from rewards_assistant.core import credentials as cr
+from rewards_assistant import credentials as cr
 
 
 @pytest.fixture

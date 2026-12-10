@@ -8,13 +8,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from rewards_assistant.core import config
-from rewards_assistant.core.config import Settings, normalize_run_times
-from rewards_assistant.core.pending import (
+from rewards_assistant import config
+from rewards_assistant.config import Settings, normalize_run_times
+from rewards_assistant.pending import (
     all_reward_tasks_done, outstanding, pending_activity_links,
     pending_desktop_rounds, planned_rounds,
 )
-from rewards_assistant.core.storage import Store
+from rewards_assistant.storage import Store
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -46,7 +46,7 @@ def test_migrate_old_switch_and_save_atomically(monkeypatch, tmp_path):
     assert settings.get("search_panel")["level"] == 3
     assert settings.update({"auto_run_times": ["18:15", "08:20"]})
     assert Settings().get("auto_run_times") == ["08:20", "18:15"]
-    from rewards_assistant.core import state
+    from rewards_assistant import state
     saved = state.json_get(state.K_SETTINGS) or {}
     assert "auto_run_pending" not in saved
     assert not path.exists(), "旧 settings.json 迁移后应被清理"
@@ -144,7 +144,7 @@ def test_scheduler_once_per_slot_and_skip_if_disabled():
             return clock.value
 
     scope = dict(datetime=Clock, timedelta=__import__("datetime").timedelta, APP_TITLE="test")
-    exec(_read_method("rewards_assistant/runtime/app.py", "_tick", "Application"), scope)
+    exec(_read_method("rewards_assistant/app.py", "_tick", "Application"), scope)
     tick = scope["_tick"]
 
     class ScheduleStub:
@@ -177,7 +177,7 @@ def test_scheduler_once_per_slot_and_skip_if_disabled():
 
 def test_scheduled_run_does_nothing_if_all_completed_or_search_running():
     scope = {}
-    exec(_read_method("rewards_assistant/runtime/app.py", "_request_run_pending", "Application"), scope)
+    exec(_read_method("rewards_assistant/app.py", "_request_run_pending", "Application"), scope)
     start = scope["_request_run_pending"]
 
     class FakeApp:
@@ -217,7 +217,7 @@ def test_scheduled_run_does_nothing_if_all_completed_or_search_running():
 
 
 def test_activity_selection_includes_tasks_without_links():
-    from rewards_assistant.core.pending import pending_activity_items
+    from rewards_assistant.pending import pending_activity_items
     item = lambda key, **kw: SimpleNamespace(
         key=key, name=kw.get('name', '活动'), offer_id=kw.get('offer_id', ''),
         link=kw.get('link', ''), complete=kw.get('complete', False),
@@ -232,9 +232,9 @@ def test_activity_run_never_does_official_verification():
     """运行期间不做逐项核验；整轮结束后由控制器统一同步一次。"""
     from pathlib import Path
     root = Path(__file__).resolve().parents[1]
-    worker = (root / "rewards_assistant" / "automation" / "activity_worker.py").read_text("utf-8")
-    click = (root / "rewards_assistant" / "automation" / "activity_click.py").read_text("utf-8")
-    app = (root / "rewards_assistant" / "runtime" / "app.py").read_text("utf-8")
+    worker = (root / "rewards_assistant" / "activity_worker.py").read_text("utf-8")
+    click = (root / "rewards_assistant" / "activity_click.py").read_text("utf-8")
+    app = (root / "rewards_assistant" / "app.py").read_text("utf-8")
     assert "confirmed_completed" not in worker and "confirmed_completed" not in click
     assert "fetch_dashboard" not in worker
     assert "核验失败" not in worker
@@ -244,7 +244,7 @@ def test_activity_run_never_does_official_verification():
 
 
 def test_card_click_uses_mouse_not_direct_url(monkeypatch):
-    from rewards_assistant.automation import activity_click as act
+    from rewards_assistant import activity_click as act
     events = []
     class Locator:
         def scroll_into_view_if_needed(self, **kw):
@@ -262,18 +262,11 @@ def test_card_click_uses_mouse_not_direct_url(monkeypatch):
     monkeypatch.setattr(act.time, 'sleep', lambda seconds: None)
     page = SimpleNamespace(mouse=Mouse())
     assert act.click_activity(page, SimpleNamespace(name='目标卡片'))
-    # 贝塞尔轨迹会产生多段 mouse.move；顺序必须是先滚动、再沿轨迹移动、
-    # 最后按下抬起，且没有任何直接访问落地链接的调用。
-    assert events[0] == 'scroll'
-    moves = [i for i, e in enumerate(events) if e == 'move']
-    assert len(moves) >= 4, events
-    assert events.count('down') == 1 and events.count('up') == 1
-    assert max(moves) < events.index('down') < events.index('up')
-    assert events[-1] == 'up'
+    assert events == ['scroll', 'move', 'down', 'up']
 
 
 def test_daily_set_offer_locator_skips_completed():
-    from rewards_assistant.automation.activity_click import locate_activity
+    from rewards_assistant.activity_click import locate_activity
     class Element:
         def __init__(self, label):
             self.label = label
@@ -302,7 +295,7 @@ def test_daily_set_offer_locator_skips_completed():
 
 def test_controller_runs_activity_before_pc_search():
     scope = {}
-    exec(_read_method('rewards_assistant/runtime/app.py', '_run_pending_from_snapshot', 'Application'),
+    exec(_read_method('rewards_assistant/app.py', '_run_pending_from_snapshot', 'Application'),
          {'pending_activity_items': lambda ts: [t for t in ts if t.key != 'pc_search']}, scope)
     dispatch = scope['_run_pending_from_snapshot']
 
@@ -328,7 +321,7 @@ def test_controller_runs_activity_before_pc_search():
 
 
 def test_activity_completion_cancels_followup_when_stopped():
-    source = _read_method('rewards_assistant/runtime/app.py', '_on_activity_completed', 'Application')
+    source = _read_method('rewards_assistant/app.py', '_on_activity_completed', 'Application')
     scope = {}
     exec(source, scope)
     finish = scope['_on_activity_completed']
@@ -372,7 +365,7 @@ def test_activity_completion_cancels_followup_when_stopped():
 
 def _page_result(html, path='/dashboard', *, kind='ok', status=200, ok=True,
                  signin=False):
-    from rewards_assistant.core.session import PageResult
+    from rewards_assistant.session import PageResult
     return PageResult(path=path, ok=ok, status=status, html=html,
                       kind=kind, signin_page=signin)
 
@@ -410,7 +403,7 @@ def _dom_card(title, points=10, done=False):
 
 
 def _sync_readonly(store, dash_html, earn_html, **kw):
-    from rewards_assistant.core import sync as sync_mod
+    from rewards_assistant import sync as sync_mod
     return sync_mod.sync_once(store, _two_page_fetcher(dash_html, earn_html),
                               day='2026-10-21', force=True, **kw)
 
@@ -456,8 +449,8 @@ def test_sync_missing_points_never_writes_zero(tmp_path):
 
 def test_sync_transient_keeps_snapshot_and_never_blames_login(tmp_path):
     """429 / 超时是服务问题，不是登录失效；不写库、不诱导重新登录。"""
-    from rewards_assistant.core import sync as sync_mod
-    from rewards_assistant.core.session import TRANSIENT_ERROR
+    from rewards_assistant import sync as sync_mod
+    from rewards_assistant.session import TRANSIENT_ERROR
     store = Store(str(tmp_path / 'transient.db'))
     store.upsert_available('2026-10-21', 999, 2)
 
@@ -509,7 +502,7 @@ def test_sync_page_enrichment_cooldown_and_failure_retry():
 
     scope = dict(datetime=Clock, timedelta=timedelta, SyncWorker=FakeWorker,
                  day_str=lambda: '2026-10-21')
-    exec(_read_method('rewards_assistant/runtime/app.py', 'sync_now', 'Application'), scope)
+    exec(_read_method('rewards_assistant/app.py', 'sync_now', 'Application'), scope)
     start = scope['sync_now']
     obj = SimpleNamespace(store=object(), _syncing=False, _workers=[],
                           auto_running=lambda: False,
@@ -561,7 +554,7 @@ def test_app_icon_is_bundled_in_build_and_desktop_file():
     build = (ROOT / "build_ubuntu.sh").read_text("utf-8")
     spec = (ROOT / "MSRewardsAssistant.spec").read_text("utf-8")
     deb = (ROOT / "build_deb.sh").read_text("utf-8")
-    main = (ROOT / "rewards_assistant/runtime/app.py").read_text("utf-8")
+    main = (ROOT / "rewards_assistant/app.py").read_text("utf-8")
     assert "MSRewardsAssistant.spec" in build
     assert "assets" in spec and "icons" in spec
     assert "assets/icons" in spec
@@ -574,13 +567,13 @@ def test_app_icon_is_bundled_in_build_and_desktop_file():
 
 def test_main_toolbar_hides_manual_refresh_but_preserves_tray_actions():
     """唯一界面用隐藏 QAction 保留 F5 / 托盘入口，不在顶部栏加按钮。"""
-    s = (ROOT / "rewards_assistant/ui/main_window.py").read_text("utf-8")
+    s = (ROOT / "rewards_assistant/ui/modern/main_window.py").read_text("utf-8")
     assert 'self.act_sync = QAction("立即同步", self)' in s
     assert 'self.act_refresh = QAction("刷新界面", self)' in s
     assert "self.addAction(self.act_sync)" in s
     assert "self.addAction(self.act_refresh)" in s
     assert "bar.addAction(act_sync)" not in s
-    tray = (ROOT / "rewards_assistant/runtime/app.py").read_text("utf-8")
+    tray = (ROOT / "rewards_assistant/app.py").read_text("utf-8")
     # 托盘按需求只保留 4 项；隐藏 QAction 仍供 F5 / 快捷键使用，不进托盘菜单
     assert "self.window.act_sync.trigger" in tray
     assert "self.window.act_refresh.trigger" not in tray

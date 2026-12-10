@@ -22,9 +22,9 @@ from PySide6.QtGui import QEnterEvent  # noqa: E402
 from PySide6.QtWidgets import (QApplication, QFrame, QLabel,  # noqa: E402
                                QPushButton)  # noqa: E402
 
-from rewards_assistant.ui import theme, viewmodel as vm  # noqa: E402
-from rewards_assistant.ui.main_window import HomePage  # noqa: E402
-from rewards_assistant.ui.widgets import (GroupBlock, RingProgress,
+from rewards_assistant.ui.modern import theme, viewmodel as vm  # noqa: E402
+from rewards_assistant.ui.modern.main_window import HomePage  # noqa: E402
+from rewards_assistant.ui.modern.widgets import (GroupBlock, RingProgress,
                                                  TaskRow)  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -114,7 +114,7 @@ def test_search_badge_matches_activity_badge(home):
 
 
 def test_no_flat_badge_branch_left_in_widgets():
-    src = (ROOT / "rewards_assistant" / "ui" / "widgets.py").read_text("utf-8")
+    src = (ROOT / "rewards_assistant" / "ui" / "modern" / "widgets.py").read_text("utf-8")
     assert 'setObjectName("numBadge" if accent else "flat")' not in src
     assert 'f"+{item[\'points\']}" if accent' not in src
     assert "TaskRow(item, accent=" not in src
@@ -168,7 +168,7 @@ def test_ring_click_syncs_and_is_the_only_text_refresh(home):
     page, calls, qapp = home
     page.ring.click()
     assert calls == ["sync"]
-    # 顶栏账户头像是纯展示 QLabel，不是刷新按钮。
+    # 顶栏品牌图标是纯展示 QLabel（积分奖章），不是刷新按钮。
     assert isinstance(page.logo, QLabel)
     assert page.logo.objectName() == "brandIcon"
     assert not page.logo.pixmap().isNull()
@@ -177,7 +177,7 @@ def test_ring_click_syncs_and_is_the_only_text_refresh(home):
     # 任务卡头部不再有「刷新」文字按钮
     texts = [b.text() for b in page.task_card.findChildren(QPushButton)]
     assert vm.tr(page.app.lang, "refresh") not in texts
-    src = (ROOT / "rewards_assistant" / "ui" / "main_window.py").read_text("utf-8")
+    src = (ROOT / "rewards_assistant" / "ui" / "modern" / "main_window.py").read_text("utf-8")
     assert "refresh_btn" not in src
     assert "self.ring.clicked.connect(self._on_refresh_clicked)" in src
     qapp.processEvents()

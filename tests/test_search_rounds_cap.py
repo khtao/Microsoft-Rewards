@@ -12,18 +12,21 @@ import inspect
 from datetime import date
 from pathlib import Path
 
-from rewards_assistant.core.config import Settings
-from rewards_assistant.core.pending import pending_desktop_rounds, planned_rounds
-from rewards_assistant.automation.search_terms import POINTS_PER_SEARCH
-from rewards_assistant.core.storage import Store
+from rewards_assistant.config import Settings
+from rewards_assistant.pending import pending_desktop_rounds, planned_rounds
+from rewards_assistant.search_terms import POINTS_PER_SEARCH
+from rewards_assistant.storage import Store
 from rewards_assistant.ui.legacy import SearchRunner
-from rewards_assistant.ui import viewmodel as vm
+from rewards_assistant.ui.modern import viewmodel as vm
 
 ROOT = Path(__file__).resolve().parents[1]
 LEGACY_SRC = (ROOT / "rewards_assistant" / "ui" / "legacy.py").read_text("utf-8")
-PENDING_SRC = (ROOT / "rewards_assistant" / "core" / "pending.py").read_text("utf-8")
-VIEWMODEL_SRC = (ROOT / "rewards_assistant" / "ui" / "viewmodel.py").read_text("utf-8")
-WIN_SRC = (ROOT / "rewards_assistant" / "ui" / "main_window.py").read_text("utf-8")
+PENDING_SRC = (ROOT / "rewards_assistant" / "pending.py").read_text("utf-8")
+VIEWMODEL_SRC = (ROOT / "rewards_assistant" / "ui" / "modern" /
+                 "viewmodel.py").read_text("utf-8")
+WIN_SRC = (ROOT / "rewards_assistant" / "ui" / "modern" /
+           "main_window.py").read_text("utf-8")
+ARCH = (ROOT / "docs" / "ARCHITECTURE.md").read_text("utf-8")
 
 
 def _tasks(points_max: int, points_earned: int = 0, *, complete=False):
@@ -183,7 +186,7 @@ def test_settings_patch_writes_cap_that_execution_reads(tmp_path, monkeypatch):
 
 def test_for_pending_calls_shared_planned_rounds():
     assert "planned_rounds(tasks, p.get(\"repeat\", 16))" in LEGACY_SRC
-    assert "from rewards_assistant.core.pending import planned_rounds" in LEGACY_SRC
+    assert "from ..pending import planned_rounds" in LEGACY_SRC
 
 
 def test_no_other_round_limits_remain():
@@ -201,13 +204,13 @@ def test_no_other_round_limits_remain():
         "search_panel"]["repeat"] == 0
     # 执行链路只把公式结果写回 repeat，不在别处二次夹逼
     assert 'p["repeat"] = repeat' in LEGACY_SRC
-    api_src = (ROOT / "rewards_assistant" / "automation" / "api.py").read_text("utf-8")
+    api_src = (ROOT / "rewards_assistant" / "api.py").read_text("utf-8")
     assert "min(repeat" not in api_src and "max(repeat" not in api_src
     assert "repeat //" not in api_src and "repeat %" not in api_src
 
 
 def test_settings_page_computes_current_rounds_from_store():
-    assert "from rewards_assistant.core.pending import planned_rounds" in WIN_SRC
+    assert "from ...pending import planned_rounds" in WIN_SRC
     assert "def current_search_rounds(self) -> int:" in WIN_SRC
     assert "vm.repeat_cap(self.app.prefs)" in WIN_SRC
     assert "current_rounds=self.current_search_rounds()" in WIN_SRC
@@ -220,6 +223,35 @@ def test_sync_refreshes_current_rounds():
     block = WIN_SRC.split("def refresh_all")[1].split("def set_busy")[0]
     assert "refresh_defaults_summary()" in block
     assert "self.refresh()" in block
+
+
+def test_architecture_documents_cap_not_fixed_rounds():
+    """期望值从档位真源生成，避免改预设时漏改测试字面量。
+
+    CI 读的是仓库里的架构文档；本地文档已同步但漏推时，这里会明确列出
+    缺哪个「至多 N 轮」以及残留的旧预设数字，而不是给一个裸 AssertionError。
+    """
+    import re
+
+    caps = [int(vm.INTENSITY_PROFILES[c]["repeat"]) for c in ("低", "中", "高")]
+    expected = [f"至多 {n} 轮" for n in caps]
+    missing = [s for s in expected if s not in ARCH]
+    written = sorted({int(n) for n in re.findall(r"至多 (\d+) 轮", ARCH)})
+    stale = sorted(set(written) - set(caps))
+    assert not missing, (
+        f"ARCHITECTURE.md 未与当前档位预设 {caps} 同步：缺少 {missing}；"
+        f"文中出现过 {written}，其中非当前预设的旧值为 {stale}。"
+        "请确认 docs/ARCHITECTURE.md 已随代码一起提交并推送。"
+    )
+    assert " / ".join(str(n) for n in caps) in ARCH
+    assert "根据任务进度" in ARCH
+    # 上限不能写成固定次数
+    for n in caps:
+        assert f"搜索轮数 | {n} 轮" not in ARCH, n
+    assert "剩余积分 ÷ 3" in ARCH
+    mid = caps[1]
+    assert f"min(17, {mid}) = {min(17, mid)}" in ARCH
+    assert f"min(2, {mid}) = 2" in ARCH
 
 
 def test_hidden_classic_panel_label_says_cap():

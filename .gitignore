@@ -32,8 +32,8 @@ search_actions.jsonl
 *.zip
 *.deb
 
-# Windows 单文件安装包（Inno Setup 构建产物，不入库；文件名含版本与处理器架构）
-MSRewardsAssistant_*_Setup.exe
+# Windows 单文件安装包（Inno Setup 构建产物，不入库）
+MSRewardsAssistantSetup.exe
 
 # 编辑器 / 系统
 .vscode/

@@ -25,7 +25,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QWidget
 
-from rewards_assistant.ui.icons import brand_pixmap
+from .icons import brand_pixmap
 
 # 逻辑画布尺寸：widget 按实际大小整体缩放，绘制代码只认这一套坐标
 BASE_W = 560.0
@@ -65,7 +65,7 @@ _FALLBACK_LIGHT: Dict[str, str] = {
 def guide_palette() -> Dict[str, str]:
     """取当前界面主题配色；延迟导入避免与 modern 包的导入循环。"""
     try:
-        from rewards_assistant.ui import theme
+        from .modern import theme
 
         return theme.current()
     except Exception:

@@ -179,35 +179,22 @@ def _draw_brand_fallback(size: int) -> QPixmap:
 
 
 def _draw_gear_fallback(size: int, color: str) -> QPixmap:
-    """gear.svg 缺失时画同款标准 8 齿轮廓 + 中心轴孔；颜色跟随当前主题。"""
+    """gear.svg 缺失时画齿轮环 + 八齿 + 中心孔；颜色跟随当前主题。"""
     pm = QPixmap(size, size)
     pm.fill(Qt.GlobalColor.transparent)
     p = QPainter(pm)
     p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
     s = size / 64.0
     p.setBrush(Qt.BrushStyle.NoBrush)
-    pen = QPen(QColor(color), 3.6 * s, Qt.PenStyle.SolidLine)
-    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-    p.setPen(pen)
-    # 与 gear.svg 完全一致：8 个梯形齿 + 齿根平段，共 32 个轮廓点。
-    outline = (
-        (27.49, 6.39), (36.51, 6.39), (37.05, 13.16), (41.75, 15.11),
-        (46.91, 10.70), (53.30, 17.09), (48.89, 22.25), (50.84, 26.95),
-        (57.61, 27.49), (57.61, 36.51), (50.84, 37.05), (48.89, 41.75),
-        (53.30, 46.91), (46.91, 53.30), (41.75, 48.89), (37.05, 50.84),
-        (36.51, 57.61), (27.49, 57.61), (26.95, 50.84), (22.25, 48.89),
-        (17.09, 53.30), (10.70, 46.91), (15.11, 41.75), (13.16, 37.05),
-        (6.39, 36.51), (6.39, 27.49), (13.16, 26.95), (15.11, 22.25),
-        (10.70, 17.09), (17.09, 10.70), (22.25, 15.11), (26.95, 13.16),
-    )
-    path = QPainterPath()
-    path.moveTo(QPointF(outline[0][0] * s, outline[0][1] * s))
-    for x, y in outline[1:]:
-        path.lineTo(QPointF(x * s, y * s))
-    path.closeSubpath()
-    p.drawPath(path)
-    p.drawEllipse(QPointF(32 * s, 32 * s), 8.2 * s, 8.2 * s)
+    p.setPen(QPen(QColor(color), 4.4 * s, Qt.PenStyle.SolidLine,
+                  Qt.PenCapStyle.RoundCap))
+    p.drawEllipse(QPointF(32 * s, 32 * s), 18 * s, 18 * s)
+    p.drawEllipse(QPointF(32 * s, 32 * s), 7.6 * s, 7.6 * s)
+    for i in range(8):
+        a = math.pi * i / 4
+        x1, y1 = 32 * s + 20 * s * math.cos(a), 32 * s + 20 * s * math.sin(a)
+        x2, y2 = 32 * s + 27 * s * math.cos(a), 32 * s + 27 * s * math.sin(a)
+        p.drawLine(QPointF(x1, y1), QPointF(x2, y2))
     p.end()
     return pm
 
@@ -372,8 +359,8 @@ def login_badge_pixmap(size: int = 32, state: str = "signed_in",
     pm = _BADGE_CACHE.get(key)
     if pm is None:
         if variant == "person":
-            from rewards_assistant.ui.home_icons import person_pixmap
-            from rewards_assistant.ui import theme
+            from .home_icons import person_pixmap
+            from .modern import theme
             c = theme.current()
             color = (c.get("orange", "#f59e0b") if state == "signed_in"
                      else c["warn"] if state == "signed_out"

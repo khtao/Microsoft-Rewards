@@ -3,7 +3,7 @@
 
 包含 ``SearchRunner`` / ``SearchWorker`` / ``SearchPanel`` 与 ``QuickPanel``：
 它们是 ``Application.run_pending_tasks()`` 链路真正调用的代码。本模块只保留
-执行与设置所需部分，界面统一到 ``ui``。
+执行与设置所需部分，界面统一到 ``ui/modern``。
 """
 from __future__ import annotations
 
@@ -19,37 +19,17 @@ from PySide6.QtWidgets import (
     QMessageBox, QPushButton, QTextEdit, QVBoxLayout, QWidget,
 )
 
-from rewards_assistant.core import debug_log
-from rewards_assistant.automation.api import default_log_path, run_human_search
-from rewards_assistant.automation.browser import browser_error_hint, find_edge_binary, is_root
-from rewards_assistant.core.pending import planned_rounds
-from rewards_assistant.core.trends import HTTP_SOURCES
-from rewards_assistant.ui.controls import NoWheelComboBox, NoWheelSpinBox
+from .. import debug_log
+from ..api import default_log_path, run_human_search
+from ..browser import browser_error_hint, find_edge_binary, is_root
+from ..pending import planned_rounds
+from ..trends import HTTP_SOURCES
+from .controls import NoWheelComboBox, NoWheelSpinBox
 
 ALL_SOURCES = tuple(HTTP_SOURCES.keys()) if isinstance(HTTP_SOURCES, dict) else \
     ("baidu", "weibo", "toutiao", "zhihu", "bing", "sina")
 
 LEVEL_TIP = {1: "1 机械（对照基线）", 2: "2 普通用户（默认）", 3: "3 高拟人（慢、抖动大）"}
-
-# 运行日志里的结构化动作名只用于日志；主界面进度圆环下统一显示简短中文，
-# 与活动任务运行器共用同一套提示口径，不出现英文动作名和带斜杠的原始参数。
-_STATUS_HINTS = {
-    "search_start": "正在搜索", "round_end": "本轮搜索完成",
-    "keywords": "正在准备搜索词", "queries": "正在准备查询",
-    "geo": "正在匹配地区", "browser": "正在启动浏览器",
-    "browser_error": "浏览器启动失败", "context": "正在准备浏览器",
-    "warn": "搜索出现提示", "abort": "正在停止搜索",
-    "error": "搜索出错", "idle": "等待下一轮",
-    "keep_open": "正在收尾", "run_error": "搜索失败",
-}
-
-
-def _status_hint(action: str, detail: str) -> str:
-    if action == "search_start":
-        m = re.search(r"第\s*(\d+)\s*/\s*(\d+)\s*次", detail)
-        if m:
-            return f"正在搜索，第 {m.group(1)} 项，共 {m.group(2)} 项"
-    return _STATUS_HINTS.get(action, "正在处理任务")
 
 
 # ============================================================ 拟人搜索运行内核
@@ -97,7 +77,7 @@ class SearchWorker(QThread):
                             repeat=self.params.get("repeat"))
             # 先发一条单行完整原因，再把堆栈压成一行短帧，保证任何截断
             # 长度下都留得下有用信息。
-            from rewards_assistant.core.session import redact
+            from ..session import redact
             reason = redact(raw).replace("\n", " ").replace("\r", " ")[:300]
             self.sig.log.emit("error", reason)
             frames = [ln.strip() for ln in traceback.format_exc(limit=6).splitlines()
@@ -163,14 +143,14 @@ class SearchRunner(QObject):
             return False
         self.worker = SearchWorker(params, self)
         w = self.worker
-        w.sig.log.connect(lambda a, d: self.status.emit(_status_hint(a, d)))
+        w.sig.log.connect(lambda a, d: self.status.emit(f"{a} {d}".strip()[:120]))
         w.sig.log.connect(self.log.emit)
         w.sig.progress.connect(self.progress.emit)
         w.sig.finished.connect(self._on_finished)
         w.sig.failed.connect(self.failed.emit)
         w.finished.connect(lambda: self._clear_worker(w))
         w.finished.connect(w.deleteLater)
-        self.status.emit("正在启动浏览器")
+        self.status.emit(f"启动浏览器…共 {params.get('repeat', '?')} 轮")
         w.start()
         self.running_changed.emit(True)
         return True
@@ -183,11 +163,13 @@ class SearchRunner(QObject):
     def stop(self):
         if self.worker is not None and self.worker.isRunning():
             self.worker.request_stop()
-            self.status.emit("正在停止")
+            self.status.emit("正在停止，等当前这一轮结束…")
 
     def _on_finished(self, report):
         self.finished.emit(report)
-        self.status.emit(f"已完成搜索，成功 {report.ok_count} 项")
+        self.status.emit(
+            f"完成：成功 {report.ok_count} / 失败 {report.fail_count}，"
+            f"点击 {report.clicked_count} 次，用时 {report.total_seconds:.1f}s")
 
     def shutdown(self):
         if self.worker is not None and self.worker.isRunning():

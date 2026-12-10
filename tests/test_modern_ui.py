@@ -9,8 +9,8 @@ from __future__ import annotations
 from datetime import date
 from pathlib import Path
 
-from rewards_assistant.core.config import Settings
-from rewards_assistant.ui import theme, viewmodel as vm
+from rewards_assistant.config import Settings
+from rewards_assistant.ui.modern import theme, viewmodel as vm
 
 ROOT = Path(__file__).parents[1]
 
@@ -137,7 +137,8 @@ def test_system_language_follows_env_without_deprecated_locale_api(monkeypatch):
     """「跟随系统」不再触发 DeprecationWarning（Python 3.15 移除 getdefaultlocale）。"""
     import locale
 
-    src = (ROOT / "rewards_assistant" / "ui" / "viewmodel.py").read_text(encoding="utf-8")
+    src = (ROOT / "rewards_assistant" / "ui" / "modern" /
+           "viewmodel.py").read_text(encoding="utf-8")
     assert "getdefaultlocale" not in src
     # 让「无有效环境变量」的回退分支与 runner 的 locale 状态无关
     monkeypatch.setattr(locale, "getlocale", lambda *a, **k: (None, None))
@@ -238,8 +239,7 @@ def test_only_one_mode_exists():
     assert not (root / "web_app.py").exists()
     assert not (root / "modern_app.py").exists()
     assert not (root / "ui" / "web").exists()
-    assert (root / "ui" / "main_window.py").is_file()
-    assert not (root / "ui" / "modern").exists()
+    assert not (root / "ui" / "main_window.py").exists()
     assert not (root / "ui" / "panels.py").exists()
     assert (root / "ui" / "legacy.py").is_file()
     entry = (root / "__main__.py").read_text(encoding="utf8")
@@ -269,8 +269,9 @@ def test_only_one_mode_exists():
 
 def test_primary_button_runs_the_same_classic_entrypoint():
     """主页主按钮 / 托盘动作 / 经典托盘全部落到 Application.run_pending_tasks。"""
-    app_src = (ROOT / "rewards_assistant" / "runtime" / "app.py").read_text(encoding="utf8")
-    win_src = (ROOT / "rewards_assistant" / "ui" / "main_window.py").read_text(encoding="utf8")
+    app_src = (ROOT / "rewards_assistant" / "app.py").read_text(encoding="utf8")
+    win_src = (ROOT / "rewards_assistant" / "ui" / "modern" /
+               "main_window.py").read_text(encoding="utf8")
     # 托盘空闲态仍与主页主按钮共用经典入口；运行态改走停止。
     assert "self.act_tray_run.triggered.connect(self._on_tray_run)" in app_src
     assert "self.window.quick.tasks_btn.click()" in app_src
@@ -294,7 +295,8 @@ def test_primary_button_runs_the_same_classic_entrypoint():
 
 
 def test_window_implements_full_classic_facade():
-    src = (ROOT / "rewards_assistant" / "ui" / "main_window.py").read_text(encoding="utf8")
+    src = (ROOT / "rewards_assistant" / "ui" / "modern" /
+           "main_window.py").read_text(encoding="utf8")
     for method in ("def refresh_all", "def set_busy", "def set_status_message",
                    "def set_login_status", "def update_running_state",
                    "def run_pending_tasks", "def stop_running", "def sync_now"):
@@ -308,10 +310,12 @@ def test_window_implements_full_classic_facade():
 
 
 def test_settings_page_uses_classic_binding():
-    src = (ROOT / "rewards_assistant" / "ui" / "main_window.py").read_text(encoding="utf8")
+    src = (ROOT / "rewards_assistant" / "ui" / "modern" /
+           "main_window.py").read_text(encoding="utf8")
     assert "vm.pref_to_settings" in src and "vm.reset_patch()" in src
     assert "search_panel._collect" not in src
-    vmm = (ROOT / "rewards_assistant" / "ui" / "viewmodel.py").read_text(encoding="utf8")
+    vmm = (ROOT / "rewards_assistant" / "ui" / "modern" /
+           "viewmodel.py").read_text(encoding="utf8")
     for key in ("sync_interval_minutes", "auto_run_times", "remind_time_value",
                 "search_panel.level", "notify_after_sync", "launch_at_login"):
         assert key in vmm, key

@@ -12,14 +12,15 @@ from pathlib import Path
 from types import SimpleNamespace
 
 
-from rewards_assistant.runtime import app as app_mod
-from rewards_assistant.core.config import Settings
-from rewards_assistant.ui import main_window as win_mod
-from rewards_assistant.ui import viewmodel as vm
+from rewards_assistant import app as app_mod
+from rewards_assistant.config import Settings
+from rewards_assistant.ui.modern import main_window as win_mod
+from rewards_assistant.ui.modern import viewmodel as vm
 
 ROOT = Path(__file__).resolve().parents[1]
-APP_SRC = (ROOT / "rewards_assistant" / "runtime" / "app.py").read_text("utf-8")
-WIN_SRC = (ROOT / "rewards_assistant" / "ui" / "main_window.py").read_text("utf-8")
+APP_SRC = (ROOT / "rewards_assistant" / "app.py").read_text("utf-8")
+WIN_SRC = (ROOT / "rewards_assistant" / "ui" / "modern" /
+           "main_window.py").read_text("utf-8")
 
 
 class FakeSettings(dict):
@@ -57,7 +58,7 @@ def test_reset_patch_restores_both_switches_to_on():
 def test_legacy_background_group_off_stays_off_after_split(tmp_path, monkeypatch):
     """既有配置里关过「后台与通知」的用户，拆分后两个开关仍保持关闭。"""
     monkeypatch.setenv("MS_REWARDS_HOME", str(tmp_path))
-    from rewards_assistant.core import config
+    from rewards_assistant import config
     config.clear_path_cache()
     # 直接写一份不含两个新键的既有配置：关组开关会写三键 False。
     (config.data_dir() / "settings.json").write_text(
@@ -289,6 +290,6 @@ def test_i18n_has_both_labels():
 
 
 def test_config_defaults_declare_both_keys():
-    src = (ROOT / "rewards_assistant" / "core" / "config.py").read_text("utf-8")
+    src = (ROOT / "rewards_assistant" / "config.py").read_text("utf-8")
     assert '"messages_enabled": True' in src
     assert '"tray_enabled": True' in src

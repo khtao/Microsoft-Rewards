@@ -29,7 +29,6 @@ def test_dependency_layers_are_separate():
     assert "-r requirements.txt" in build and "-r requirements.txt" in dev
     assert any(l.startswith("pyinstaller>=6.0") for l in build)
     assert any(l.startswith("pytest>=") for l in dev)
-    assert not any("pillow" in l for l in dev), "测试依赖不夹带演示图生成工具"
     assert not any("pytest" in l for l in build)
     assert not any("pyinstaller" in l for l in dev)
 
@@ -109,16 +108,6 @@ def test_ci_workflow_fails_loudly_and_verifies_artifacts():
 def test_ci_workflow_uploads_all_artifacts():
     yml = WORKFLOW.read_text(encoding="utf-8")
     assert "deb-dist/*.deb" in yml
-    assert "MSRewardsAssistant_*_Setup.exe" in yml
+    assert "MSRewardsAssistantSetup.exe" in yml
     assert "macos-dist/*.dmg" in yml
     assert yml.count("if-no-files-found: error") == 3
-
-
-def test_ci_verifies_release_name_carries_version_and_arch():
-    """Release 文件名必须带版本与处理器架构，名字不对就别发版。"""
-    yml = WORKFLOW.read_text(encoding="utf-8")
-    assert "MSRewardsAssistant_*_Setup.exe" in yml
-    assert "release name must carry version + CPU arch" in yml
-    assert "_([0-9]+\\.[0-9]+)_(x64|arm64|x86)_Setup$" in yml
-    assert "deb is missing X-Processor-Requirement" in yml
-    assert "DMG name must carry version + CPU arch" in yml

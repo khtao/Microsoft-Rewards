@@ -14,8 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from rewards_assistant.core import session
-from rewards_assistant.core.session import (
+from rewards_assistant import session
+from rewards_assistant.session import (
     TRANSIENT_ERROR, PageResult, ReadOnlyFetcher, probe,
 )
 
@@ -48,7 +48,8 @@ def test_login_worker_default_wait_seconds_is_int():
 
 
 def test_login_dialog_source_contract():
-    src = (Path(__file__).parents[1] / "rewards_assistant" / "ui" / "login_dialog.py").read_text(encoding="utf8")
+    src = (Path(__file__).parents[1] / "rewards_assistant" / "ui" /
+           "login_dialog.py").read_text(encoding="utf8")
     assert "def __init__(self, parent=None, wait_seconds" in src
     assert "LoginWorker(self)" in src
     assert "我已完成登录" in src
@@ -140,7 +141,7 @@ def test_profile_guard_serializes_concurrent_access(tmp_path, monkeypatch):
 
 def test_fetch_many_reports_busy_error_briefly(tmp_path, monkeypatch):
     """profile 被占用时返回 transient + 短文案，不抛整段 Chromium 日志。"""
-    from rewards_assistant.core.session import BrowserSessionFetcher
+    from rewards_assistant.session import BrowserSessionFetcher
 
     p = tmp_path / "browser_profile"
     p.mkdir()
