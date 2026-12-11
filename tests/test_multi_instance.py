@@ -178,12 +178,15 @@ def test_launch_instance_uses_detached_process(monkeypatch):
 
 
 def test_autostart_is_per_instance(monkeypatch):
+    # 所有账号（含 default）都固定自己的 id：开机不会绕启动器挑错账号。
     monkeypatch.setenv(config.ENV_INSTANCE, "default")
-    assert "--instance" not in autostart._launch_command()
+    default_cmd = autostart._launch_command()
+    assert default_cmd[default_cmd.index("--instance") + 1] == "default"
+    assert "--enter" in default_cmd and "--minimized" in default_cmd
     assert autostart._entry_name() == "MSRewardsAssistant"
     monkeypatch.setenv(config.ENV_INSTANCE, "acct-2")
     cmd = autostart._launch_command()
-    assert cmd[-3:-1] == ["--instance", "acct-2"]
+    assert cmd[-4:] == ["--instance", "acct-2", "--enter", "--minimized"]
     assert autostart._entry_name() == "MSRewardsAssistant_acct-2"
     assert autostart._linux_desktop().name == "msrewardsassistant_acct-2.desktop"
     assert autostart._mac_plist().name == "com.user.msrewardsassistant_acct-2.plist"

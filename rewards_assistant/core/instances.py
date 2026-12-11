@@ -13,9 +13,10 @@
 * ``debug.log``（唯一运行日志）/ 自动化快照目录 / XDG 缓存
 * 单实例 IPC key、Windows AppUserModelID、开机自启项
 
-``instance.json`` 额外保存昵称 ``label``、头像 ``icon`` / ``color`` 与显示
-``order``。账户选择页直接放在主窗口里（与主页、设置页同一个页面栈），
-账号存在即可进入，不做同步门、没有自动登录。
+``instance.json`` 额外保存昵称 ``label``、头像 ``icon`` / ``color``、显示
+``order`` 与按账户的 ``auto_login`` 标记。账户选择页直接放在主窗口里
+（与主页、设置页同一个页面栈），账号存在即可进入，不做同步门；勾了自动
+登录的账号在下次启动 / 开机自启时直接进自己的主页，不再要求再选一次。
 
 「切换 / 新建账号」不会在当前进程里改绑账号（那样会污染已经打开的数据库、
 凭证和托盘状态），而是启动一个带 ``--instance <id>`` 的全新进程。
@@ -94,6 +95,7 @@ def _entry(ident: str) -> Dict[str, object]:
         "is_default": ident == DEFAULT_INSTANCE,
         "is_builtin_default": ident == DEFAULT_INSTANCE,
         "is_preferred_default": preferred,
+        "auto_login": bool(meta.get("auto_login", False)),
         "current": current,
         # 任何当前窗口正在使用的账号都能删，包括 default
         "can_delete": bool(current),
@@ -182,6 +184,29 @@ def account_summaries() -> List[Dict[str, object]]:
         e["available"] = available
         e["today"] = today
     return out
+
+
+def auto_login_enabled(ident: str | None = None) -> bool:
+    """该账号是否勾了「自动登录」；不传 id 时指当前进程绑定的账号。"""
+    name = normalize_instance_id(ident) if ident is not None else instance_id()
+    return bool(_read_meta(name).get("auto_login", False))
+
+
+def set_auto_login(ident: str | None, enabled: bool) -> Dict[str, object]:
+    """按账户写自动登录标记；只动它自己的 instance.json，不影响其它账号。"""
+    name = normalize_instance_id(ident) if ident is not None else instance_id()
+    meta = _read_meta(name)
+    meta.setdefault("id", name)
+    meta.setdefault("created", datetime.now().isoformat(timespec="seconds"))
+    meta["auto_login"] = bool(enabled)
+    _write_meta(name, meta)
+    return _entry(name)
+
+
+def auto_login_ids() -> List[str]:
+    """所有勾了自动登录的账号，按账户列表顺序；开机 / 手动启动都要用。"""
+    return [str(e["id"]) for e in list_instances()
+            if bool(e.get("auto_login"))]
 
 
 def rename_instance(ident: str, label: str) -> Dict[str, object]:
@@ -313,8 +338,8 @@ def launch_instance(ident: str, minimized: bool = False,
     """启动独立进程；失败返回 False，由界面提示，绝不抛异常打断当前账号。
 
     ``enter=True`` 让新进程跳过账户选择页直接进入该账号主页：用户已经
-    在账户选择页选定了账号，不该再被要求点第二次「进入账户」。
-    账号存在即可进入主界面，没有登录门、没有自动登录。
+    在账户选择页选定了账号，或该账号勾了自动登录 / 正随系统自启，
+    都不该再被要求点第二次「进入账户」。账号存在即可进入，没有登录门。
     """
     cmd = launch_command(ident)
     if minimized:

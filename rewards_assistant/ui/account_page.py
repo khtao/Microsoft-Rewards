@@ -2,9 +2,9 @@
 """账户选择 / 创建页：主窗口页面栈的第一屏，不再是独立登录对话框。
 
 按参考界面复刻：品牌图标 + 标题 + 副标题、两个分页（选择账户 / 创建账户）、
-带积分摘要的账号卡片列表、「进入账户」主按钮、底部三张工具卡（管理账户 /
-账户排序 / 删除账户）。所有账号按名称独立保存，账号存在即可进入，不做同步
-门，也没有自动登录。
+带积分摘要的账号卡片列表、「自动登录」开关、「进入账户」主按钮、底部三张
+工具卡（管理账户 / 账户排序 / 删除账户）。所有账号按名称独立保存，账号存在
+即可进入，不做同步门；自动登录按账号分别写在它自己的 instance.json 里。
 
 本页只发信号，业务一律交给 ``ModernMainWindow``：切换别的账号要另起独立
 进程（一个进程只绑定一个账号），删除当前账号还要关掉本窗口。
@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 from rewards_assistant.core import instances
 from rewards_assistant.core.config import instance_id
 from rewards_assistant.ui import theme
+from rewards_assistant.ui.widgets import Switch
 
 # 五套固定外观：图形 + 配色，用户「更换图标」与创建账号都从这套里选。
 APPEARANCES = (
@@ -341,6 +342,17 @@ class AccountPage(QWidget):
         scroller.setMinimumHeight(150)
         lay.addWidget(scroller, 1)
 
+        auto_row = QHBoxLayout()
+        auto_row.setSpacing(8)
+        auto_label = QLabel("自动登录")
+        auto_label.setObjectName("body")
+        auto_row.addWidget(auto_label)
+        auto_row.addStretch(1)
+        self.auto_login_sw = Switch(False)
+        self.auto_login_sw.toggled.connect(self._on_auto_login_toggled)
+        auto_row.addWidget(self.auto_login_sw)
+        lay.addLayout(auto_row)
+
         self.enter_btn = QPushButton("进入账户  ▶")
         self.enter_btn.setObjectName("primary")
         self.enter_btn.clicked.connect(self._on_enter)
@@ -445,6 +457,7 @@ class AccountPage(QWidget):
             self._cards.append(card)
         self.cards_lay.addStretch(1)
         self._sync_selection()
+        self._sync_auto_login()
         self.enter_btn.setEnabled(bool(entries))
         if not entries:
             self.status.setText("还没有账户，请先创建")
@@ -453,11 +466,25 @@ class AccountPage(QWidget):
         for c in self._cards:
             c.set_selected(c.ident == self._selected)
 
+    def _sync_auto_login(self) -> None:
+        """开关跟着当前选中的账号走；回填时阻断信号，避免误写别的账号。"""
+        enabled = bool(self._selected)
+        on = enabled and instances.auto_login_enabled(self._selected)
+        self.auto_login_sw.blockSignals(True)
+        self.auto_login_sw.setChecked(on)
+        self.auto_login_sw.setEnabled(enabled)
+        self.auto_login_sw.blockSignals(False)
+
+    def _on_auto_login_toggled(self, on: bool) -> None:
+        if self._selected:
+            instances.set_auto_login(self._selected, bool(on))
+
     def _select(self, ident: str) -> None:
         if self._reorder:
             return
         self._selected = ident
         self._sync_selection()
+        self._sync_auto_login()
         self.status.setText("")
 
     def set_status(self, text: str) -> None:

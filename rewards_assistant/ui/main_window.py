@@ -611,6 +611,10 @@ class SettingsPage(QWidget):
         add_row(c2, tr(lang, "messages_group"), self.messages_sw)
         self.autostart_sw = Switch(bool(v["ui_launch_at_login"]))
         add_row(c2, tr(lang, "autostart"), self.autostart_sw)
+        # 自动登录是「按账户」的标记，写在当前账号的 instance.json 里，
+        # 不属于全局设置；与开机自启并排，开机自动进入的就是这个账户。
+        self.auto_login_sw = Switch(instances.auto_login_enabled())
+        add_row(c2, tr(lang, "auto_login"), self.auto_login_sw)
         lay.addWidget(c2)
 
         # 03 定时运行：一个开关 + 时间胶囊（搜索轮数等已固定为默认）
@@ -744,6 +748,8 @@ class SettingsPage(QWidget):
             lambda x: b("ui_messages_mode", bool(x)))
         self.autostart_sw.toggled.connect(
             lambda x: b("ui_launch_at_login", bool(x)))
+        self.auto_login_sw.toggled.connect(
+            lambda x: instances.set_auto_login(instance_id(), bool(x)))
         self.schedule_sw.toggled.connect(
             lambda x: b("ui_schedule_enabled", bool(x)))
         self.cal_seg.changed.connect(lambda t: b("ui_calendar_view", t))
@@ -753,8 +759,8 @@ class SettingsPage(QWidget):
         v = self.app.prefs
         widgets = [self.lang_seg, self.theme_seg, self.level_seg,
                    self.sync_seg, self.remind_sw, self.tray_sw,
-                   self.messages_sw, self.autostart_sw, self.schedule_sw,
-                   self.cal_seg]
+                   self.messages_sw, self.autostart_sw, self.auto_login_sw,
+                   self.schedule_sw, self.cal_seg]
         for w in widgets:
             w.blockSignals(True)
         try:
@@ -766,6 +772,7 @@ class SettingsPage(QWidget):
             self.tray_sw.setChecked(bool(v["ui_tray_mode"]))
             self.messages_sw.setChecked(bool(v["ui_messages_mode"]))
             self.autostart_sw.setChecked(bool(v["ui_launch_at_login"]))
+            self.auto_login_sw.setChecked(instances.auto_login_enabled())
             self.schedule_sw.setChecked(bool(v["ui_schedule_enabled"]))
             self.cal_seg.set_value(v["ui_calendar_view"])
         finally:
@@ -982,14 +989,19 @@ class ModernMainWindow(QWidget):
         self._cal_month_key: Optional[str] = None
 
         self.setWindowTitle(window_title())
-        # 固定宽度的单列界面不需要最大化：直接移除标题栏上那颗无效按钮。
-        self.setWindowFlags(self.windowFlags()
-                            & ~Qt.WindowType.WindowMaximizeButtonHint)
-        # 单列弹窗式布局：固定逻辑宽度，避免长状态文案 / 最大化把窗口撑宽。
+        # 单列界面不需要最大化。逐项 setWindowFlag 而不是对 windowFlags()
+        # 做位与：后者在 Windows 上重建原生窗口时容易连系统菜单一起丢掉，
+        # 标题栏关闭 X 会变灰。显式保留系统菜单 / 关闭 / 最小化，只关最大化。
+        self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, False)
+        self.setWindowFlag(Qt.WindowType.WindowSystemMenuHint, True)
+        self.setWindowFlag(Qt.WindowType.WindowCloseButtonHint, True)
+        self.setWindowFlag(Qt.WindowType.WindowMinimizeButtonHint, True)
+        # 固定 392×760 的正常窗口尺寸：窗口管理器收到 min==max 的尺寸约束后
+        # 不再提供最大化动作，Ubuntu 下双击标题栏也不会「变大又马上缩回」。
         # 392 与浏览器插件版 popup 的视觉宽度一致（高 DPI 由系统统一缩放）。
         self.setFixedWidth(392)
-        self.setMinimumHeight(560)
-        self.resize(392, 760)
+        self.setFixedHeight(760)
+        self._restoring_normal = False
 
         # ---- 经典控制器要求的窗口接口（逐字沿用约定的类与信号） ----
         self.runner = SearchRunner(self)
@@ -1018,9 +1030,19 @@ class ModernMainWindow(QWidget):
         self.refresh()
 
     def changeEvent(self, event) -> None:
-        """按钮已移除；双击标题栏等其它方式触发最大化时仍还原单列布局。"""
-        if event.type() == QEvent.Type.WindowStateChange and self.isMaximized():
-            QTimer.singleShot(0, self.showNormal)
+        """极少数窗口管理器仍强行最大化时同步还原，不做异步 showNormal。
+
+        旧的 QTimer.singleShot(0, showNormal) 会让窗口先变大、下一轮事件循环
+        才缩回，Ubuntu 下肉眼可见抖一下；同步还原把状态改回 Normal 放在同
+        一次事件处理里，配合固定尺寸，最大化实际已经不会再发生。
+        """
+        if (event.type() == QEvent.Type.WindowStateChange
+                and self.isMaximized() and not self._restoring_normal):
+            self._restoring_normal = True
+            try:
+                self.showNormal()
+            finally:
+                self._restoring_normal = False
         super().changeEvent(event)
 
     # ------------------------------------------------------------ 界面装配

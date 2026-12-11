@@ -16,7 +16,9 @@
 * 没有任何账号在运行 → 起启动默认账号的进程。
 
 主窗口首屏就是账户选择页（与主页、设置页同一个页面栈），不再有独立的
-登录页进程；账号存在即可进入，也没有自动登录。
+登录页进程；账号存在即可进入。勾了 ``auto_login`` 的账号例外：下次启动
+（含开机自启）直接进它自己的主页，不再要求用户再选一次账户；多个账号
+都勾了就各自开一个独立窗口。
 """
 from __future__ import annotations
 
@@ -219,18 +221,6 @@ def migrate_layout() -> str:
         except OSError:
             pass
         moved += 1
-    # 2.3 的「自动登录」已彻底移除；旧 meta 里残留的字段在这里一并清掉，
-    # 避免升级后还留着一份没人读的脏数据。
-    for meta_file in root.glob(f"*/{INSTANCE_META}"):
-        obj = _read_meta(meta_file)
-        if "auto_login" in obj:
-            obj.pop("auto_login", None)
-            try:
-                meta_file.write_text(
-                    json.dumps(obj, ensure_ascii=False, indent=2) + "\n",
-                    encoding="utf-8")
-            except OSError:
-                pass
     return "migrated" if moved else "already"
 
 
@@ -269,6 +259,7 @@ def read_accounts() -> list[dict]:
             "label": str(obj.get("label") or d.name)[:24],
             "order": obj.get("order"),
             "is_default": bool(obj.get(DEFAULT_META_FLAG, False)),
+            "auto_login": bool(obj.get("auto_login", False)),
             "created": str(obj.get("created") or ""),
             "home": d,
         })
@@ -346,10 +337,12 @@ def plan(explicit: str | None = None, running: bool | None = None) -> dict:
 
     * 显式 ``--instance``：不参与启动器，由调用方直接固定该账号；
     * 已有账号在运行 → 起同一个账号的进程，经 IPC 唤醒它的窗口；
-    * 否则 → 起启动默认账号的进程。
+    * 否则若有账号勾了 ``auto_login`` → 起这些账号，并带 ``--enter`` 让它们
+      直接进自己的主页，不再把账户选择页又显示一遍；
+    * 否则 → 起启动默认账号的进程，显示账户选择页。
 
-    ``spawn`` 里只有账号 id；主窗口首屏是账户选择页，不再有登录页进程，
-    也不再按「自动登录」标记批量拉起多个窗口。
+    ``enter`` 只由「自动登录」触发；开机自启命令自己固定账号并带
+    ``--enter``，不经过这里。
     """
     if explicit:
         return {"mode": "instance", "id": explicit, "spawn": []}
@@ -358,20 +351,32 @@ def plan(explicit: str | None = None, running: bool | None = None) -> dict:
     accounts = read_accounts()
     if running is None:
         running = any_account_running(accounts)
-    target = running_account_id(accounts) if running else None
-    if not target:
-        target = next((a["id"] for a in accounts if a["is_default"]), None)
+    if running:
+        target = running_account_id(accounts)
+        if not target:
+            target = next((a["id"] for a in accounts if a["is_default"]), None)
+        if not target:
+            target = accounts[0]["id"] if accounts else DEFAULT_INSTANCE
+        return {"mode": "launcher", "spawn": [target], "enter": False}
+
+    auto = [a["id"] for a in accounts if a["auto_login"]]
+    if auto:
+        return {"mode": "launcher", "spawn": auto, "enter": True}
+
+    target = next((a["id"] for a in accounts if a["is_default"]), None)
     if not target:
         target = accounts[0]["id"] if accounts else DEFAULT_INSTANCE
-    return {"mode": "launcher", "spawn": [target]}
+    return {"mode": "launcher", "spawn": [target], "enter": False}
 
 
-def spawn(ident: str) -> bool:
-    """拉起一个绑定该账号的进程；失败返回 False，绝不抛异常。"""
+def spawn(ident: str, enter: bool = False) -> bool:
+    """拉起一个绑定该账号的进程；``enter`` 让它跳过账户选择页直接进主页。"""
     if getattr(sys, "frozen", False):
         cmd = [sys.executable, "--instance", ident]
     else:
         cmd = [sys.executable, "-m", "rewards_assistant", "--instance", ident]
+    if enter:
+        cmd.append("--enter")
     kwargs = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                   stderr=subprocess.DEVNULL, close_fds=True)
     if sys.platform == "win32":

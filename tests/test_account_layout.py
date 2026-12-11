@@ -6,7 +6,7 @@
 * 数据根目录下**直接**是若干账号目录，没有 ``instances/`` 中间层，
   也没有共享指针文件；默认标记存各账号 ``instance.json``；
 * 默认账号也能整体删除，任何账号都能从账户页删除；
-* 独立登录页（account_picker / login_page）与自动登录已彻底移除；
+* 独立登录页（account_picker / login_page）不再存在；自动登录按账户存 meta；
 * 账户选择 / 创建页与主页、设置页同属主窗口页面栈；
 * 启动器：已有账号运行 → 唤醒它；否则启动默认账号；``--quit`` 不反向拉起。
 """
@@ -119,8 +119,10 @@ def test_migrate_old_layout_lifts_instances_one_level(tmp_path):
     assert not (root / "instances").exists()
     assert not (root / "default_instance.json").exists()
     meta = json.loads((root / "acct-2" / "instance.json").read_text("utf-8"))
-    assert meta["is_default"] is True and "auto_login" not in meta
+    # 旧版勾过自动登录的账号，升级后标记要原样保留、直接生效
+    assert meta["is_default"] is True and meta["auto_login"] is True
     assert bootstrap.read_accounts()[0]["id"] == "acct-2"
+    assert bootstrap.read_accounts()[0]["auto_login"] is True
 
 
 def test_migrate_layout_is_noop_on_fresh_or_empty_root(tmp_path):
@@ -202,6 +204,9 @@ def test_spawn_only_carries_instance_flag(monkeypatch):
     assert cmd[-2:] == ["--instance", "acct-2"]
     assert not any(x in cmd for x in ("--picker", "--auto-login",
                                       "--show-login"))
+    # 自动登录账号：同一个启动器进程额外带 --enter，直接进主页
+    assert bootstrap.spawn("acct-2", enter=True) is True
+    assert calls[1][-3:] == ["--instance", "acct-2", "--enter"]
 
 
 def test_manual_instance_ignores_legacy_gate_flags(monkeypatch):
@@ -215,17 +220,18 @@ def test_manual_instance_ignores_legacy_gate_flags(monkeypatch):
     assert "MS_REWARDS_LOGIN_GATE" not in os.environ
 
 
-def test_no_auto_login_anywhere_in_runtime_code():
-    for rel in ("rewards_assistant/core/instances.py", "rewards_assistant/runtime/app.py",
-                "rewards_assistant/__main__.py",
-                "rewards_assistant/ui/main_window.py",
-                "rewards_assistant/ui/account_page.py",
-                "rewards_assistant/ui/viewmodel.py"):
-        assert "auto_login" not in _src(rel), rel
-    # 启动器只保留「迁移时清掉旧字段」这一处历史兼容代码
+def test_auto_login_is_a_per_account_mark_not_a_login_gate():
+    """自动登录按账号存 meta；不复活旧的独立登录页 / 登录门进程。"""
+    inst = _src("rewards_assistant/core/instances.py")
+    for token in ("def auto_login_enabled(", "def set_auto_login(",
+                  "def auto_login_ids(", '"auto_login": bool('):
+        assert token in inst, token
     boot = _src("rewards_assistant/runtime/bootstrap.py")
-    assert 'obj.pop("auto_login", None)' in boot
-    assert boot.count("auto_login") == 2, "只允许迁移清理这一处历史兼容"
+    assert 'obj.pop("auto_login", None)' not in boot, "旧字段不再被清掉"
+    assert '"auto_login": bool(obj.get' in boot
+    assert _src("rewards_assistant/__main__.py").count("outcome.get(\"enter\"") == 1
+    assert "auto_login_sw" in _src("rewards_assistant/ui/account_page.py")
+    assert "auto_login_sw" in _src("rewards_assistant/ui/main_window.py")
     assert "AccountPickerDialog" not in _src("rewards_assistant/runtime/app.py")
     assert not (ROOT / "rewards_assistant/ui/account_picker.py").exists()
     assert not (ROOT / "rewards_assistant/ui/login_page.py").exists()

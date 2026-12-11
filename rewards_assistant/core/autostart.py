@@ -6,15 +6,18 @@ import sys
 from pathlib import Path
 from typing import List
 
-from rewards_assistant.core.config import (autostart_name, instance_id, is_default_instance,
+from rewards_assistant.core.config import (autostart_name, instance_id,
                      window_title)
 
 
 def _launch_command() -> List[str]:
-    """返回用于自启动的命令行；非默认实例必须带上 --instance。
+    """返回用于自启动的命令行：固定本账号 + 直接进主页 + 隐藏到托盘。
 
-    否则多个环境会共用同一份自启命令，开机只拉起默认账号，另一个环境
-    的定时与提醒永远不运行 —— 这是多开最容易漏掉的一处。
+    * ``--instance`` 对**所有账号**（含 default）都带上：否则开机要绕启动器，
+      可能唤醒别的账号或只拉起「启动默认账号」，用户勾自启的那个账号反而
+      没起来，还会停在账户选择页再选一次。
+    * ``--enter`` 让这个进程跳过账户选择页，开机直接进对应账号的主页。
+    * ``--minimized`` 保持开机不弹窗、安静待在托盘。
     """
     if getattr(sys, "frozen", False):  # PyInstaller / Nuitka
         cmd = [sys.executable]
@@ -22,9 +25,7 @@ def _launch_command() -> List[str]:
         # 使用包内统一入口；无需额外 run.py，且不依赖当前工作目录。
         entry = Path(__file__).resolve().parent / "__main__.py"
         cmd = [sys.executable, str(entry)]
-    if not is_default_instance():
-        cmd += ["--instance", instance_id()]
-    cmd.append("--minimized")
+    cmd += ["--instance", instance_id(), "--enter", "--minimized"]
     return cmd
 
 

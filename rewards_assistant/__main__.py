@@ -11,10 +11,11 @@
 层、不构造窗口，随后退出。
 
 主窗口首屏是**账户选择页**（与主页、设置页同一个页面栈），账号存在即可
-进入，没有独立登录页进程，也没有自动登录。带 ``--instance <id>`` 的进程
-在导入数据层之前固定实例 id；每个账号有独立的设置、积分库、加密凭证、
-浏览器 profile 与日志。账户选择页替用户选好账号后，用 ``--enter`` 另起
-该账号进程，让它跳过账户选择页直接进入主页。
+进入，没有独立登录页进程。勾了自动登录的账号在启动器里直接带 ``--enter``
+拉起，开机自启命令也固定账号并带 ``--enter``，两者都跳过账户选择页直接
+进入该账号主页。带 ``--instance <id>`` 的进程在导入数据层之前固定实例 id；
+每个账号有独立的设置、积分库、加密凭证、浏览器 profile 与日志。账户选择页
+替用户选好账号后，同样用 ``--enter`` 另起该账号进程。
 
 亦作为打包入口，从任何工作目录都能找到包。
 """
@@ -44,7 +45,8 @@ def main(argv=None) -> int:
             instance = arg.split("=", 1)[1]
             i += 1
             continue
-        # 旧版快捷方式可能仍带这些参数：忽略即可，不再有登录门 / 自动登录。
+        # 旧版快捷方式可能仍带这些参数：忽略即可。现在自动登录按账号存
+        # instance.json，由启动器 / 开机自启命令统一转成 --enter。
         if arg in ("--auto-login", "--show-login", "--picker"):
             i += 1
             continue
@@ -62,8 +64,10 @@ def main(argv=None) -> int:
             return 0
         from rewards_assistant.runtime import bootstrap
         outcome = bootstrap.plan(None)
+        # 勾了自动登录的账号直接进自己的主页，不再显示账户选择页。
+        enter = bool(outcome.get("enter", False))
         for ident in outcome.get("spawn", []):
-            bootstrap.spawn(ident)
+            bootstrap.spawn(ident, enter=enter)
         return 0
 
     # 迁移必须早于任何 instance_home()：后者会先 mkdir 当前账号目录，

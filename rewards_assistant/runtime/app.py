@@ -152,7 +152,7 @@ class Application(QObject):
         self._log(f"当前环境：{instance_label()}（{ident}）· "
                   f"IPC {single_instance_key()}")
         self.notifier = Notifier(logger=self._log)
-        # 主界面真正开始运行才登记；启动器再点图标时靠它判断要不要显示登录页。
+        # 主界面真正开始运行才登记；启动器再点图标时靠它判断要唤醒哪个窗口。
         from rewards_assistant.core import instances as _instances
         try:
             _instances.mark_running()
