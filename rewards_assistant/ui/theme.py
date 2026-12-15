@@ -240,6 +240,8 @@ QLabel#statValue {{ color: {c['text']}; font-size: 22px; font-weight: 700; }}
 QLabel#statLabel {{ color: {c['text_sub']}; font-size: 12px; }}
 /* 账户切换页：与主窗口同一套主题，卡片、工具卡统一 13px */
 QLabel#acctName {{ color: {c['text']}; background: transparent; }}
+/* 关于卡片：版本号一行略突出，其余说明沿用 13px 正文配色 */
+QLabel#aboutVersion {{ color: {c['text']}; font-size: 14px; font-weight: 700; }}
 /* 账户卡下方的「+」：代替原来的创建账户分页 */
 QPushButton#acctAdd {{
     background: transparent; color: {c['primary']}; border: 1px dashed {c['border']};

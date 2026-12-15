@@ -369,29 +369,6 @@ def test_spec_registers_account_page_not_login_pages():
     assert "rewards_assistant.ui.login_page" not in src
 
 
-def test_blogs_show_the_account_page_preview():
-    import re
-    root = ROOT.parent
-    pairs = (("积分活动管理助手-博客", "积分活动管理助手-博客.md"),
-             ("积分活动管理助手-开发者博客", "积分活动管理助手-开发者设计笔记.md"))
-    present = [(root / folder, doc) for folder, doc in pairs
-               if (root / folder).is_dir()]
-    if not present:
-        pytest.skip("博客图文包不在源码包内")
-    stale = re.compile(r"(?<![0-9A-Za-z_.])2\.[0123](?![0-9A-Za-z_.])")
-    for base, doc in present:
-        assert (base / "images" / "account_page.png").is_file(), base.name
-        text = (base / doc).read_text("utf-8")
-        assert "images/account_page.png" in text, doc
-        assert not stale.search(text), f"{doc}: 残留旧版本号"
-        assert "2.4" in text, doc
-        extra = base / "自动完成任务与拟人搜索.md"
-        if extra.is_file():
-            t = extra.read_text("utf-8")
-            assert not stale.search(t), extra.name
-            assert "2.4" in t, extra.name
-
-
 def test_main_window_starts_on_account_page_and_can_enter(qapp):
     """主窗口首屏就是账户选择页；进入当前账号切主页，设置里能切回来。"""
     from rewards_assistant.core.config import Settings

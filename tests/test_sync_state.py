@@ -5,7 +5,7 @@
 - 成功绿色、失败红色，两者都加粗；
 - 从未同步过才显示「尚未检测会话状态」；
 - 退出登录 / 清除本地会话后清掉记录；
-- 版本 2.4。
+- 版本 2.5。
 """
 from __future__ import annotations
 
@@ -216,5 +216,5 @@ def test_skipped_sync_does_not_refresh_timestamp(isolated):
 
 # ---------------------------------------------------------------- 版本
 
-def test_version_is_2_4():
-    assert APP_VERSION == "2.4"
+def test_version_is_2_5():
+    assert APP_VERSION == "2.5"

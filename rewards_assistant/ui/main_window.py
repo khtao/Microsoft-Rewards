@@ -42,8 +42,8 @@ from PySide6.QtWidgets import (
 from rewards_assistant.core import debug_log, instances
 from rewards_assistant.core.auth import AuthManager
 from rewards_assistant.automation.browser import browser_error_hint
-from rewards_assistant.core.config import (Settings, data_dir, instance_id, instance_label,
-                       normalize_run_times, window_title)
+from rewards_assistant.core.config import (APP_VERSION, Settings, data_dir,
+                       instance_id, instance_label, normalize_run_times, window_title)
 from rewards_assistant.core.notifier import Notifier
 from rewards_assistant.core.pending import planned_rounds
 from rewards_assistant.core.session import ALLOWED_PATHS, default_fetcher, redact
@@ -695,6 +695,21 @@ class SettingsPage(QWidget):
         env.add(self.account_settings_btn)
         lay.addWidget(env)
 
+        # 07 关于：版本号取 config.APP_VERSION 单一真源，功能与版权只读展示，
+        # 不使用悬浮提示，也不叠长篇说明小字。
+        about = Card(number="07", title=tr(lang, "about"),
+                     color=theme.current()["orange"])
+        self.about_version = QLabel(
+            tr(lang, "about_version").format(version=APP_VERSION))
+        self.about_version.setObjectName("aboutVersion")
+        about.add(self.about_version)
+        for key in ("about_features", "about_copyright", "about_trademark"):
+            lab = QLabel(tr(lang, key))
+            lab.setObjectName("body")
+            lab.setWordWrap(True)
+            about.add(lab)
+        lay.addWidget(about)
+
         # 工具：导出 / 抓取 / 恢复默认，都是一次点击的操作，不再是设置项
         tools = QHBoxLayout()
         b1 = QPushButton(tr(lang, "export_logs"))
@@ -713,7 +728,7 @@ class SettingsPage(QWidget):
         outer.addWidget(scroll)
 
         self._connect_signals()
-        self._enter_widgets = [c1, c2, c3, c4, ds, env]
+        self._enter_widgets = [c1, c2, c3, c4, ds, env, about]
         # 全界面不安装任何悬浮提示管理器，说明一律用常驻只读文字呈现。
         self.refresh_times()
         self.refresh_defaults_summary()

@@ -145,7 +145,7 @@ else
     command -v "$tool" >/dev/null 2>&1 || fail "缺少系统工具 $tool，无法生成 .dmg。"
   done
   VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' \
-    "$APP/Contents/Info.plist" 2>/dev/null || echo "2.4")"
+    "$APP/Contents/Info.plist" 2>/dev/null || echo "2.5")"
   ARCH="$(uname -m)"
   if [[ "$ARCH" = "arm64" ]]; then
     CPU_BASELINE="Apple Silicon / ARMv8-A"

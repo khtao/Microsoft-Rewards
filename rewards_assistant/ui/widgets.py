@@ -527,8 +527,13 @@ class Card(QFrame):
                 tl.addWidget(lab)
                 head.addWidget(tag)
                 if color:
+                    # Qt QSS 把 8 位 #RRGGBBAA 解析成 ARGB（#f59e0b22 会变成
+                    # 深红而非淡橙），统一改用 rgba() 表达同色的淡底。
+                    soft = QColor(color)
                     tag.setStyleSheet(
-                        f"QFrame#numberTag {{ background: {color}22; border-radius: 6px; }}"
+                        f"QFrame#numberTag {{ background: rgba({soft.red()}, "
+                        f"{soft.green()}, {soft.blue()}, 0.13); "
+                        f"border-radius: 6px; }}"
                         f"QLabel#numberTagText {{ color: {color}; font-size: 11px; font-weight: 700; }}")
             if title or subtitle:
                 col = QVBoxLayout()

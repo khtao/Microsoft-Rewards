@@ -167,7 +167,7 @@ def test_settings_page_has_six_cards_and_intensity_in_defaults_card():
     src = WINDOW.read_text(encoding="utf8")
     page = src.split("class SettingsPage")[1].split("class _AccountFacade")[0]
     assert "search_panel.level" not in page
-    assert page.count('Card(number="') == 6
+    assert page.count('Card(number="') == 7
     assert page.count("add_row(") <= 10
     for gone in ("SWITCH_ROWS", "switch_map", "number_map", "cap_seg",
                  "cap_note", "auto_sync_seg", "log_sw", "motion_sw",

@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""设置页六个统一 Card、字号与按钮字号一致的契约。
+"""设置页七个统一 Card、字号与按钮字号一致的契约。
 
 「本机账号」不单独成卡，删除账号与删除环境两个入口都放在当前环境那一行；
-正文、分组标题与所有按键统一 13px，不再叠长说明小字。
+07 关于卡片展示版本、功能与版权，正文、分组标题与所有按键统一 13px。
 """
 from __future__ import annotations
 
@@ -17,12 +17,15 @@ ROOT = Path(__file__).resolve().parents[1]
 
 # ---------------------------------------------------------------- 设置页样式
 
-def test_settings_page_has_six_uniform_cards_and_no_account_card():
+def test_settings_page_has_seven_uniform_cards_and_no_account_card():
     src = (ROOT / "rewards_assistant" / "ui" / "main_window.py").read_text("utf-8")
     seg = src[src.index("class SettingsPage(QWidget):"):
               src.index("class _AccountFacade:")]
-    assert seg.count('Card(number="') == 6
-    assert 'Card(number="05"' in seg and 'Card(number="06"' in seg
+    assert seg.count('Card(number="') == 7
+    for number in ("05", "06", "07"):
+        assert f'Card(number="{number}"' in seg
+    assert 'tr(lang, "about")' in seg
+    assert "APP_VERSION" in seg
     assert 'QFrame()' not in seg, "所有设置模块都必须是 Card"
     assert 'setObjectName("flat")' not in seg
     assert 'acct = QFrame()' not in seg and 'account_state' not in seg
@@ -167,6 +170,46 @@ def test_all_settings_buttons_share_one_font_size(monkeypatch, tmp_path):
                   if x.objectName() == "body"}
     assert body_sizes == {13}, body_sizes
     app.processEvents()
+
+
+def test_card_number_tag_uses_rgba_instead_of_8digit_hex():
+    """Qt 会把 #RRGGBBAA 当 ARGB，橙色的 07 曾变成深红底。"""
+    src = (ROOT / "rewards_assistant" / "ui" / "widgets.py").read_text("utf-8")
+    assert "{color}22" not in src
+    assert "rgba(" in src and "soft = QColor(color)" in src
+    assert "0.13" in src
+
+
+def test_about_card_shows_version_features_and_copyright(qapp):
+    """07 卡片：版本取单一真源，功能 / 版权 / 商标都是只读文字。"""
+    from PySide6.QtWidgets import QLabel, QPushButton
+    from rewards_assistant.core.config import APP_VERSION
+    from rewards_assistant.ui.widgets import Card
+
+    page = ModernMainWindow(settings=Settings()).settings_page
+    about = next(c for c in page.findChildren(Card)
+                 if c.findChildren(QLabel) and
+                 any(l.text() == vm.tr("zh", "about")
+                     for l in c.findChildren(QLabel)))
+    assert not about.findChildren(QPushButton), "关于卡片没有按钮"
+    assert page.about_version.text() == f"版本 {APP_VERSION}"
+    assert page.about_version.objectName() == "aboutVersion"
+    texts = [l.text() for l in about.findChildren(QLabel)]
+    for key in ("about_features", "about_copyright", "about_trademark"):
+        assert vm.tr("zh", key) in texts, key
+    assert "2026" in " ".join(texts) and "Microsoft" in " ".join(texts)
+    assert all(l.wordWrap() for l in about.findChildren(QLabel)
+               if l.objectName() == "body"), "长文案允许换行"
+
+
+def test_about_i18n_covers_both_languages():
+    for key in ("about", "about_version", "about_features",
+                "about_copyright", "about_trademark"):
+        for lang in ("zh", "en"):
+            assert vm.tr(lang, key) and vm.tr(lang, key) != key
+    assert "{version}" in vm.tr("zh", "about_version")
+    assert "{version}" in vm.tr("en", "about_version")
+    assert "QLabel#aboutVersion" in theme.stylesheet()
 
 
 def test_i18n_full_button_labels():

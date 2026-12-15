@@ -210,7 +210,7 @@ def test_launch_automation_edge_requires_credentials_by_default(monkeypatch, tmp
 
 def test_settings_page_puts_delete_next_to_the_name():
     win = (ROOT / "rewards_assistant" / "ui" / "main_window.py").read_text("utf-8")
-    assert win.count('Card(number="') == 6
+    assert win.count('Card(number="') == 7
     assert "QInputDialog" not in win
     assert "QFontMetrics" in win
     for needle in ("entry[\"can_delete\"]", "entry[\"can_set_default\"]",

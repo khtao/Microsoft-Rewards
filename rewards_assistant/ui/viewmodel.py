@@ -271,6 +271,11 @@ I18N: Dict[str, Dict[str, str]] = {
                               "请确认已经备份需要保留的内容。",
         "instance_deleted": "当前账号已清除，窗口即将关闭",
         "instance_busy": "请先停止正在运行的同步或搜索任务，再删除账号",
+        "about": "关于",
+        "about_version": "版本 {version}",
+        "about_features": "在本机查看积分、每日任务与积分日历，设置提醒，并提供浏览器操作辅助。",
+        "about_copyright": "© 2026 khtao · 非官方独立项目",
+        "about_trademark": "与 Microsoft 无关联；Microsoft、Bing、Microsoft Edge 与 Microsoft Rewards 为各自权利人所有。",
     },
     "en": {
         "app_title": "Assistant", "settings": "Settings",
@@ -332,6 +337,11 @@ I18N: Dict[str, Dict[str, str]] = {
         "instance_delete_q2": "Final confirmation: the current window's data is cleared immediately and the window will close. Back up anything you need first.",
         "instance_deleted": "Current environment cleared; closing window",
         "instance_busy": "Stop the running sync or search task before deleting an environment",
+        "about": "About",
+        "about_version": "Version {version}",
+        "about_features": "View points, daily tasks and the points calendar locally, set reminders, and assist with browser actions.",
+        "about_copyright": "© 2026 khtao · Unofficial independent project",
+        "about_trademark": "Not affiliated with Microsoft; Microsoft, Bing, Microsoft Edge and Microsoft Rewards belong to their respective owners.",
     },
 }
 
