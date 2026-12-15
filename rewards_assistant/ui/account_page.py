@@ -5,7 +5,7 @@
 卡，也不再有品牌图标、大标题和段落说明：顶部只有「返回」，紧接着就是账号
 卡片列表。每张卡展示「运行中 / 未运行」与「已登录 / 未登录」两组短状态，
 最右侧是带文字说明的「管理账户」「删除账户」两个竖排按键；没有单选圆点，
-选中只由蓝色边框表示；卡片可直接按住拖动重排。列表下方的「+」和卡片的管理键都在本页内联展开编辑区
+选中由淡蓝底、主题蓝边与外圈蓝色光晕表示；卡片可直接按住拖动重排。列表下方的「+」和卡片的管理键都在本页内联展开编辑区
 （管理时插在该卡片下方），不弹新窗口；只有删除确认沿用对话框。
 
 自动登录按账号分别写在它自己的 instance.json 里。本页只发信号，业务一律
@@ -20,11 +20,36 @@ from PySide6.QtCore import QMimeData, QPoint, QPointF, QSize, Qt, Signal
 from PySide6.QtGui import (QBrush, QColor, QDrag, QFont, QIcon, QPainter,
                            QPainterPath, QPen, QPixmap)
 from PySide6.QtWidgets import (
-    QFrame, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton,
-    QScrollArea, QToolButton, QVBoxLayout, QWidget,
+    QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QLabel, QLineEdit,
+    QMessageBox, QPushButton, QScrollArea, QToolButton, QVBoxLayout, QWidget,
 )
 
 DRAG_MIME = "application/x-msrewards-account"
+CARD_RADIUS = 18      # 账户卡的大圆角，选中 / 拖放提示共用一份样式
+
+
+def _card_style(pal: Dict[str, str], selected: bool,
+                edge: str = "") -> str:
+    """选中 = 淡蓝底 + 3px 主题蓝边；未选中 = 白底 + 1px 淡边。"""
+    bg = pal["primary_soft"] if selected else pal["card"]
+    border = pal["primary"] if selected else pal["border"]
+    width = 3 if selected else 1
+    return (f"QFrame#acctCard {{ background: {bg}; "
+            f"border: {width}px solid {border}; "
+            f"border-radius: {CARD_RADIUS}px; {edge} }}")
+
+
+def _card_shadow(card: QFrame, pal: Dict[str, str], selected: bool) -> None:
+    """选中卡片外圈蓝光晕、其余淡灰阴影；每卡只持有一个 effect 不累积。"""
+    eff = card.graphicsEffect()
+    if not isinstance(eff, QGraphicsDropShadowEffect):
+        eff = QGraphicsDropShadowEffect(card)
+        card.setGraphicsEffect(eff)
+    eff.setBlurRadius(20 if selected else 14)
+    eff.setOffset(0, 3 if selected else 2)
+    color = QColor(pal["primary"] if selected else "#7e8ea8")
+    color.setAlpha(120 if selected else 55)
+    eff.setColor(color)
 
 from rewards_assistant.core import instances
 from rewards_assistant.core.config import instance_id
@@ -160,7 +185,7 @@ def tool_pixmap(kind: str, pal: Dict[str, str], size: int = 26) -> QPixmap:
 class AccountCard(QFrame):
     """一行账号：头像 / 昵称 / 积分 / 两组状态 + 最右侧管理 / 删除键。
 
-    没有单选圆点：选中态只由整卡的蓝色边框表示。最右侧竖排两个带文字的
+    没有单选圆点：选中态是淡蓝底 + 3px 主题蓝边 + 外圈蓝色光晕。最右侧竖排带文字的
     按键「管理账户」「删除账户」，操作对象就是这张卡自己的账号。
     状态只有「运行中 / 未运行」和「已登录 / 未登录」两种短文案，来源都是
     ``instances.account_status()`` 的本地只读判据，不联网、不解密凭证。
@@ -178,56 +203,56 @@ class AccountCard(QFrame):
         self._selected = False
         self._press_pos: Optional[QPoint] = None
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(10, 9, 8, 9)
-        lay.setSpacing(8)
+        lay.setContentsMargins(12, 14, 12, 14)
+        lay.setSpacing(10)
 
         avatar = QLabel()
-        avatar.setFixedSize(44, 44)
+        avatar.setFixedSize(48, 48)
         avatar.setPixmap(account_avatar(str(entry["icon"]),
-                                        str(entry["color"]), 44, pal))
+                                        str(entry["color"]), 48, pal))
         lay.addWidget(avatar)
 
         col = QVBoxLayout()
-        col.setSpacing(2)
+        col.setSpacing(3)
         label = str(entry["label"])
         if entry.get("is_preferred_default") and "默认" not in label:
             label += "  · 默认"
         name = QLabel(label)
         name.setObjectName("acctName")
         f = QFont(name.font())
-        f.setPointSize(11)
+        f.setPointSize(13)
         f.setBold(True)
         name.setFont(f)
         col.addWidget(name)
         av, today = entry.get("available"), entry.get("today")
         av_txt = f"{int(av):,} 积分" if isinstance(av, int) else "-- 积分"
         td_txt = f"今日 {int(today):,} 积分" if isinstance(today, int) else "今日 -- 积分"
-        pts = QLabel(f"{av_txt}  ·  {td_txt}")
+        pts = QLabel(f"{av_txt} · {td_txt}")
         pts.setObjectName("body")
+        pts.setStyleSheet(f"font-size: 12px; color: {pal['text_sub']};")
         col.addWidget(pts)
         run_txt = "运行中" if entry.get("running") else "未运行"
         login_txt = "已登录" if entry.get("logged_in") else "未登录"
         state = QLabel(f"{run_txt}  ·  {login_txt}")
         state.setObjectName("acctState")
-        pal = theme.current()
-        ink = pal["success"] if entry.get("running") else pal["text_muted"]
-        state.setStyleSheet(f"color: {ink}; font-size: 11px;")
+        ink = theme.current()["success"] if entry.get("running") else pal["text_muted"]
+        state.setStyleSheet(f"color: {ink}; font-size: 12px;")
         col.addWidget(state)
         lay.addLayout(col, 1)
 
         # 最右侧竖排两个带文字说明的按键，图标 + 四字说明一眼能对上功能，
         # 操作对象由信号直接带这张卡自己的账号 id。
         actions = QVBoxLayout()
-        actions.setSpacing(3)
+        actions.setSpacing(6)
         for kind, text, slot in (("manage", "管理账户", self.manage_requested),
                                   ("delete", "删除账户", self.delete_requested)):
             b = QPushButton(text)
             b.setObjectName("acctCardBtn")
             b.setProperty("kind", kind)
-            b.setIcon(QIcon(tool_pixmap(kind, pal, 16)))
-            b.setIconSize(QSize(16, 16))
-            b.setFixedWidth(82)
-            b.setFixedHeight(26)
+            b.setIcon(QIcon(tool_pixmap(kind, pal, 18)))
+            b.setIconSize(QSize(18, 18))
+            b.setFixedWidth(96)
+            b.setFixedHeight(32)
             b.clicked.connect(lambda _c=False, s=slot: s.emit(self.ident))
             actions.addWidget(b)
         lay.addLayout(actions)
@@ -243,10 +268,8 @@ class AccountCard(QFrame):
     def set_selected(self, on: bool) -> None:
         self._selected = bool(on)
         pal = theme.current()
-        border = pal["primary"] if on else pal["border"]
-        self.setStyleSheet(
-            f"QFrame#acctCard {{ background: {pal['card']}; "
-            f"border: 2px solid {border}; border-radius: 12px; }}")
+        self.setStyleSheet(_card_style(pal, self._selected))
+        _card_shadow(self, pal, self._selected)
 
     def mousePressEvent(self, event) -> None:
         self._press_pos = event.position().toPoint()
@@ -406,14 +429,21 @@ class AccountPage(QWidget):
         self._edit_ident: Optional[str] = None
 
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(16, 12, 16, 16)
-        outer.setSpacing(8)
+        outer.setContentsMargins(16, 14, 16, 16)
+        outer.setSpacing(10)
 
         top = QHBoxLayout()
         top.setSpacing(8)
-        self.back_btn = QPushButton("‹  返回")
+        self.back_btn = QPushButton("←  返回")
         self.back_btn.setObjectName("acctBack")
-        self.back_btn.setFixedWidth(72)
+        self.back_btn.setProperty("hero", "true")
+        self.back_btn.setFixedWidth(104)
+        self.back_btn.setFixedHeight(44)
+        back_shadow = QGraphicsDropShadowEffect(self.back_btn)
+        back_shadow.setBlurRadius(16)
+        back_shadow.setOffset(0, 3)
+        back_shadow.setColor(QColor(90, 105, 130, 70))
+        self.back_btn.setGraphicsEffect(back_shadow)
         self.back_btn.clicked.connect(self.back_requested.emit)
         top.addWidget(self.back_btn)
         top.addStretch(1)
@@ -427,7 +457,7 @@ class AccountPage(QWidget):
         self.cards_host = AccountListHost(self)
         self.cards_lay = QVBoxLayout(self.cards_host)
         self.cards_lay.setContentsMargins(0, 0, 0, 0)
-        self.cards_lay.setSpacing(8)
+        self.cards_lay.setSpacing(14)
         scroller = QScrollArea()
         scroller.setWidgetResizable(True)
         scroller.setHorizontalScrollBarPolicy(
@@ -459,7 +489,7 @@ class AccountPage(QWidget):
         self.enter_btn.clicked.connect(self._on_enter)
         lay.addWidget(self.enter_btn)
 
-        # 管理 / 删除已经融进每张卡片最左侧，不再有底部工具卡。
+        # 管理 / 删除已经融进每张卡片最右侧，不再有底部工具卡。
         outer.addLayout(lay, 1)
 
         self.status = QLabel("")
@@ -503,7 +533,7 @@ class AccountPage(QWidget):
         # 「+」紧跟在已有账户下面，代替原来的「创建账户」分页。
         self.add_btn = QPushButton("+")
         self.add_btn.setObjectName("acctAdd")
-        self.add_btn.setFixedHeight(40)
+        self.add_btn.setFixedHeight(44)
         self.add_btn.clicked.connect(self._on_add_clicked)
         self.cards_lay.addWidget(self.add_btn)
         self._attach_editor()
@@ -534,10 +564,8 @@ class AccountPage(QWidget):
             elif index == len(self._cards) and i == len(self._cards) - 1:
                 edge = f"border-bottom: 3px solid {pal['primary']};"
             if edge:
-                border = pal["primary"] if card.ident == self._selected else pal["border"]
-                card.setStyleSheet(
-                    f"QFrame#acctCard {{ background: {pal['card']}; "
-                    f"border: 2px solid {border}; border-radius: 12px; {edge} }}")
+                card.setStyleSheet(_card_style(
+                    pal, card.ident == self._selected, edge))
 
     def _sync_auto_login(self) -> None:
         """开关跟着当前选中的账号走；回填时阻断信号，避免误写别的账号。"""

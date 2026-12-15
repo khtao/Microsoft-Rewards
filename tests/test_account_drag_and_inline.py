@@ -55,7 +55,7 @@ def test_no_brand_block_and_cards_follow_back_button(qapp):
     body = outer.itemAt(1).layout()
     assert isinstance(body.itemAt(0).widget(), QScrollArea), \
         "账号列表紧挨着返回按键"
-    assert page.layout().spacing() <= 8
+    assert page.layout().spacing() <= 12
     page.deleteLater()
 
 
@@ -222,6 +222,45 @@ def test_inline_editor_cancel_restores_add_entry(qapp):
     page.editor.cancel_btn.click()
     assert page.editor.isHidden() and not page.add_btn.isHidden()
     assert page.status.text() == ""
+    page.deleteLater()
+
+
+# ---------------------------------------------------------------- 卡片视觉风格
+
+def test_account_page_matches_the_reference_card_style(qapp):
+    """浮起返回键 / 大圆角卡 / 选中蓝光晕 / 淡蓝淡红操作键。"""
+    from PySide6.QtWidgets import QGraphicsDropShadowEffect
+
+    instances.create_instance("附加账户", "zh")
+    page = _page()
+    assert page.back_btn.text() == "←  返回"
+    assert page.back_btn.property("hero") == "true"
+    assert page.back_btn.width() >= 100 and page.back_btn.height() >= 40
+    assert isinstance(page.back_btn.graphicsEffect(),
+                      QGraphicsDropShadowEffect)
+
+    assert page.cards_lay.spacing() >= 12, "卡片之间留白更大"
+    card = page._cards[0]
+    assert card.layout().spacing() >= 10
+    assert card.layout().contentsMargins().left() >= 12
+    assert "border-radius: 18px" in card.styleSheet()
+    sel = [c for c in page._cards if c.ident == page._selected][0]
+    assert "3px solid" in sel.styleSheet() and "background:" in sel.styleSheet()
+    assert isinstance(sel.graphicsEffect(), QGraphicsDropShadowEffect)
+    assert sel.graphicsEffect().blurRadius() >= 18, "选中卡片有蓝色光晕"
+    # 反复选中不应堆积 effect 对象
+    before = sel.graphicsEffect()
+    sel.set_selected(True)
+    assert sel.graphicsEffect() is before
+    others = [c for c in page._cards if c is not sel]
+    assert others and all(isinstance(c.graphicsEffect(),
+                                     QGraphicsDropShadowEffect) for c in others)
+
+    css = __import__("rewards_assistant.ui.theme", fromlist=["x"]).stylesheet()
+    assert "QPushButton#acctCardBtn[kind=\"delete\"]" in css
+    assert "rgba(" in css and 'hero="true"' in css
+    assert "qlineargradient" in css, "返回键是浮起的浅色渐变块"
+    assert "border-radius: 12px" in css, "操作键圆角"
     page.deleteLater()
 
 

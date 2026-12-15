@@ -248,7 +248,7 @@ def test_account_page_is_in_main_window_stack():
     assert "def on_account_created(self" in win
     assert "account_delete_requested.connect" in win
     page = _src("rewards_assistant/ui/account_page.py")
-    for needle in ("‹  返回", "back_requested", "acctAdd", "运行中", "未运行",
+    for needle in ("←  返回", "back_requested", "acctAdd", "运行中", "未运行",
                    "已登录", "未登录", "进入账户", "删除账户",
                    "APPEARANCES", "DRAG_MIME", "move_account_to",
                    "InlineAccountEditor", "acctCardBtn", "manage_requested",

@@ -134,6 +134,13 @@ def resolve_theme(choice: str) -> str:
     return "light"
 
 
+def _rgba(hex_color: str, alpha: float) -> str:
+    """把 #RRGGBB 转成 QSS 的 rgba()；Qt 会把 8 位 hex 误当 ARGB。"""
+    h = hex_color.lstrip("#")
+    return (f"rgba({int(h[0:2], 16)}, {int(h[2:4], 16)}, "
+            f"{int(h[4:6], 16)}, {alpha})")
+
+
 def stylesheet() -> str:
     c = _CURRENT
     return f"""
@@ -238,37 +245,51 @@ QLabel#taskName {{ color: {c['text']}; font-size: 13px; font-weight: 600; }}
 QLabel#statIcon {{ background: transparent; }}
 QLabel#statValue {{ color: {c['text']}; font-size: 22px; font-weight: 700; }}
 QLabel#statLabel {{ color: {c['text_sub']}; font-size: 12px; }}
-/* 账户切换页：与主窗口同一套主题，卡片、工具卡统一 13px */
+/* 账户切换页：大圆角卡片、彩色操作键、浮起的返回键 */
 QLabel#acctName {{ color: {c['text']}; background: transparent; }}
 /* 关于卡片：版本号一行略突出，其余说明沿用 13px 正文配色 */
 QLabel#aboutVersion {{ color: {c['text']}; font-size: 14px; font-weight: 700; }}
 /* 账户卡下方的「+」：代替原来的创建账户分页 */
 QPushButton#acctAdd {{
     background: transparent; color: {c['primary']}; border: 1px dashed {c['border']};
-    border-radius: 10px; font-size: 20px; font-weight: 600;
+    border-radius: 14px; font-size: 20px; font-weight: 600;
 }}
 QPushButton#acctAdd:hover {{ border-color: {c['primary']}; background: {c['primary_soft']}; }}
 QLabel#acctState {{ background: transparent; }}
-QDialog#acctCreateDialog {{ background: {c['window']}; }}
-/* 卡片最右侧的管理 / 删除键：图标 + 四字文字说明，11px 统一字号 */
+/* 卡片最右侧：淡蓝 / 淡红底 + 同色文字与细边，图标与文字一眼能对上 */
 QPushButton#acctCardBtn {{
-    background: {c['card_alt']}; color: {c['text_sub']};
-    border: 1px solid {c['border']}; border-radius: 8px;
-    padding: 2px 5px; font-size: 11px; text-align: left;
+    background: {c['primary_soft']}; color: {c['primary']};
+    border: 1px solid {_rgba(c['primary'], .30)}; border-radius: 12px;
+    padding: 3px 7px; font-size: 12px; font-weight: 600; text-align: left;
 }}
-QPushButton#acctCardBtn:hover {{ border-color: {c['primary']}; color: {c['text']}; }}
-QPushButton#acctCardBtn[kind="delete"] {{ color: {c['danger']}; }}
-QPushButton#acctCardBtn[kind="delete"]:hover {{ border-color: {c['danger']}; }}
+QPushButton#acctCardBtn:hover {{ background: {_rgba(c['primary'], .16)}; }}
+QPushButton#acctCardBtn[kind="delete"] {{
+    background: {_rgba(c['danger'], .08)}; color: {c['danger']};
+    border-color: {_rgba(c['danger'], .30)};
+}}
+QPushButton#acctCardBtn[kind="delete"]:hover {{
+    background: {_rgba(c['danger'], .16)};
+}}
 QToolButton#acctLook {{
     background: transparent; border: 2px solid transparent; border-radius: 10px;
 }}
 QToolButton#acctLook:checked {{ border-color: {c['primary']}; }}
 QWidget#acctEditor {{ background: transparent; }}
+/* 账号设置入口沿用轻量按钮；账户页顶部返回键是浮起的大圆角块 */
 QPushButton#acctBack {{
     background: transparent; color: {c['text_sub']}; border: 1px solid {c['border']};
     border-radius: 10px; padding: 8px; font-size: 13px;
 }}
 QPushButton#acctBack:hover {{ border-color: {c['primary']}; color: {c['primary']}; }}
+QPushButton#acctBack[hero="true"] {{
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+        stop:0 {c['card']}, stop:1 {c['card_alt']});
+    color: {c['text_sub']}; border: 1px solid {c['border']};
+    border-radius: 16px; padding: 8px 14px; font-size: 16px; font-weight: 600;
+}}
+QPushButton#acctBack[hero="true"]:hover {{
+    border-color: {c['primary']}; color: {c['primary']};
+}}
 QPushButton#seg {{
     border: none; background: transparent; color: {c['text_sub']};
     border-radius: 8px; padding: 6px 10px; font-size: 13px;
