@@ -176,13 +176,57 @@ def account_points(ident: str) -> Tuple[Optional[int], Optional[int]]:
         return (None, None)
 
 
+def account_status(ident: str) -> Dict[str, bool]:
+    """只读判断账号的「初始化 / 运行 / 登录」三态，绝不建库、绝不写盘。
+
+    * ``initialized``：它自己的 ``rewards.db`` 是否已存在（从没打开过就是 False）；
+    * ``running``：已初始化且该账号的主界面进程还活着；
+    * ``logged_in``：统一状态库的 kv[credentials] 里有密文，或旧版独立凭证
+      文件仍在。只看「有没有」，不解密、不联网、不发同步请求。
+
+    账户页据此显示「运行中 / 未运行」与「已登录 / 未登录」两组短状态。
+    """
+    from rewards_assistant.core import credentials, state  # 延迟导入避免环
+
+    home = instances_root() / normalize_instance_id(ident)
+    db = home / "rewards.db"
+    initialized = db.is_file()
+    logged_in = False
+    if initialized:
+        try:
+            conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+            try:
+                row = conn.execute(
+                    "SELECT length(value) FROM kv WHERE key = ?",
+                    (state.K_CREDENTIALS,)).fetchone()
+                logged_in = bool(row and row[0]
+                                 and int(row[0]) > len(credentials.MAGIC) + 1)
+            finally:
+                conn.close()
+        except (OSError, sqlite3.Error, TypeError, ValueError):
+            pass                              # 没有 kv 表 / 库被占用都视为未登录
+    if not logged_in:
+        try:
+            legacy = home / credentials.FILENAME
+            logged_in = (legacy.is_file()
+                         and legacy.stat().st_size > len(credentials.MAGIC) + 1)
+        except OSError:
+            pass
+    return {
+        "initialized": initialized,
+        "running": initialized and instance_running(ident),
+        "logged_in": logged_in,
+    }
+
+
 def account_summaries() -> List[Dict[str, object]]:
-    """账户选择页的数据源：账号元信息 + 各自的积分摘要。"""
+    """账户选择页的数据源：账号元信息 + 积分摘要 + 三态状态。"""
     out = list_instances()
     for e in out:
         available, today = account_points(str(e["id"]))
         e["available"] = available
         e["today"] = today
+        e.update(account_status(str(e["id"])))
     return out
 
 
@@ -231,23 +275,29 @@ def set_account_appearance(ident: str, icon: str, color: str) -> Dict[str, objec
     return _entry(name)
 
 
-def set_account_order(ident: str, delta: int) -> bool:
-    """上移 / 下移一位；给所有账号写齐 order，之后列表完全按它排。"""
+def move_account_to(ident: str, index: int) -> bool:
+    """把账号拖到列表的绝对位置；给所有账号写齐 order 后完全按它排。
+
+    ``index`` 是**移除被拖账号之后**的插入下标，由账户页按落点相对各卡片
+    的位置算好后传进来。顺序没变化时不写盘，避免每次无效拖放都改一批 meta。
+    """
     name = normalize_instance_id(ident)
     ids = [str(e["id"]) for e in list_instances()]
     if name not in ids:
         return False
-    i = ids.index(name)
-    j = i + int(delta)
-    if not 0 <= j < len(ids):
+    ids.remove(name)
+    target = max(0, min(int(index), len(ids)))
+    ids.insert(target, name)
+    if ids == [str(e["id"]) for e in list_instances()]:
         return False
-    ids[i], ids[j] = ids[j], ids[i]
     for n, x in enumerate(ids):
         meta = _read_meta(x)
         meta.setdefault("id", x)
         meta.setdefault("created", datetime.now().isoformat(timespec="seconds"))
         meta["order"] = n
         _write_meta(x, meta)
+    from rewards_assistant.core import config
+    config._preferred_default_for.cache_clear()
     return True
 
 

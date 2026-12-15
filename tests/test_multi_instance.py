@@ -248,7 +248,8 @@ def test_ui_keeps_four_cards_and_tray_unchanged():
     assert "QInputDialog" not in win
     assert 'self.setWindowTitle(window_title())' in win
     assert "def refresh_instances(self)" in win
-    assert "def new_instance(" in win and "def open_instance(" in win
+    assert "def open_instance(" in win
+    assert 'tr(lang, "account_settings")' in win and "def new_instance(" not in win
     tray = (ROOT / "rewards_assistant" / "runtime" / "app.py").read_text("utf-8")
     assert 'menu.addAction("显示主页面")' in tray
     assert 'menu.addAction("立即同步")' in tray

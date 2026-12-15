@@ -248,10 +248,21 @@ def test_account_page_is_in_main_window_stack():
     assert "def on_account_created(self" in win
     assert "account_delete_requested.connect" in win
     page = _src("rewards_assistant/ui/account_page.py")
-    for needle in ("选择账户", "创建账户", "进入账户", "管理账户",
-                   "账户排序", "删除账户", "APPEARANCES"):
+    for needle in ("‹  返回", "back_requested", "acctAdd", "运行中", "未运行",
+                   "已登录", "未登录", "进入账户", "删除账户",
+                   "APPEARANCES", "DRAG_MIME", "move_account_to",
+                   "InlineAccountEditor", "acctCardBtn", "manage_requested",
+                   "delete_requested", "_edit_ident", "管理账户", "删除账户"):
         assert needle in page, needle
-    assert "LoginGuideWidget" not in page, "独立登录页动画已移除"
+    for gone in ("acctTab", "tab_choose", "tab_create", "QStackedWidget",
+                 "_show_page", "LoginGuideWidget", "积分管理助手",
+                 "选择一个账户继续使用", "brand_pixmap", "账户排序",
+                 "CreateAccountDialog", "QInputDialog", "acctMove", "_reorder",
+                 "_RadioDot", "acctTool", "_on_tool", "self.dot"):
+        assert gone not in page, f"旧分页 / 品牌区 / 弹窗 / 圆点 / 旧工具卡残留：{gone}"
+    assert "back_requested.connect(self._back_from_accounts)" in win
+    assert "def _back_from_accounts(self)" in win
+    assert 'tr(lang, "account_settings")' in win
 
 
 def test_account_page_smoke(qapp):
@@ -270,10 +281,8 @@ def test_account_page_smoke(qapp):
     page.account_entered.connect(entered.append)
     page._on_enter()
     assert entered == [made["id"]]
-    page._on_tool("sort")
-    assert page._reorder is True and len(page._cards) == 2
-    page._on_tool("sort")
-    assert page._reorder is False
+    assert page.add_btn.text() == "+"
+    assert page.editor.isHidden(), "内联编辑区默认收起，不弹新窗口"
     page.close()
 
 
@@ -284,15 +293,16 @@ def test_account_page_create_emits_new_id(qapp):
     page.refresh()
     created = []
     page.account_created.connect(created.append)
-    page.name_edit.setText("旅行")
-    page._choose_look(3)
-    page._on_create()
+    assert page.add_btn.text() == "+" and page.add_btn.objectName() == "acctAdd"
+    page._create_account("旅行", "heart", "red")
     assert len(created) == 1 and created[0] in [
         str(e["id"]) for e in instances.list_instances()]
     entry = next(e for e in instances.list_instances()
                  if str(e["id"]) == created[0])
     assert entry["label"] == "旅行" and entry["icon"] == "heart"
     assert len(page._cards) == 2
+    assert page.cards_lay.itemAt(2).widget() is page.add_btn, \
+        "「+」必须紧跟在已有账户卡下面"
     page.close()
 
 
@@ -316,10 +326,11 @@ def test_rename_appearance_and_reorder():
     assert config.instance_label(a["id"]) == "新名字"
     e = instances.set_account_appearance(b["id"], "star", "orange")
     assert e["icon"] == "star" and e["color"] == "orange"
-    assert instances.set_account_order(b["id"], -1) is True
+    assert instances.move_account_to(b["id"], 1) is True
     ids = [x["id"] for x in instances.list_instances()]
     assert ids[0] == "default" and ids[1] == b["id"], ids
-    assert instances.set_account_order("default", -1) is False
+    assert instances.move_account_to("default", 0) is False  # 顺序没变不写盘
+    assert instances.move_account_to("missing", 0) is False
 
 
 def test_delete_non_current_account_from_page():

@@ -258,7 +258,7 @@ def test_i18n_covers_instance_actions():
     keys = ("account_delete_short", "instance_preferred", "instance_set_default", "instance_delete",
             "instance_set_default_done", "instance_delete_title",
             "instance_delete_q1", "instance_delete_q2", "instance_deleted",
-            "instance_busy", "instance_switch")
+            "instance_busy", "account_settings")
     for key in keys:
         assert vm.tr("zh", key) and vm.tr("zh", key) != key
         assert vm.tr("en", key) and vm.tr("en", key) != key

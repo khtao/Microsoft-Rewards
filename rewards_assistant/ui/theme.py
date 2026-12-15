@@ -238,28 +238,30 @@ QLabel#taskName {{ color: {c['text']}; font-size: 13px; font-weight: 600; }}
 QLabel#statIcon {{ background: transparent; }}
 QLabel#statValue {{ color: {c['text']}; font-size: 22px; font-weight: 700; }}
 QLabel#statLabel {{ color: {c['text_sub']}; font-size: 12px; }}
-/* 账户选择 / 创建页：与主窗口同一套主题，卡片、分页、工具卡统一 13px */
-QLabel#acctTitle {{ font-size: 21px; font-weight: 700; color: {c['text']}; }}
-QLabel#acctSection {{ font-size: 16px; font-weight: 700; color: {c['text']}; }}
+/* 账户切换页：与主窗口同一套主题，卡片、工具卡统一 13px */
 QLabel#acctName {{ color: {c['text']}; background: transparent; }}
-QPushButton#acctTab {{
-    background: {c['card']}; color: {c['text_sub']}; border: 1px solid {c['border']};
-    border-radius: 10px; font-size: 14px; font-weight: 600; padding: 8px 6px;
+/* 账户卡下方的「+」：代替原来的创建账户分页 */
+QPushButton#acctAdd {{
+    background: transparent; color: {c['primary']}; border: 1px dashed {c['border']};
+    border-radius: 10px; font-size: 20px; font-weight: 600;
 }}
-QPushButton#acctTab:checked {{
-    background: {c['primary']}; color: #ffffff; border-color: {c['primary']};
+QPushButton#acctAdd:hover {{ border-color: {c['primary']}; background: {c['primary_soft']}; }}
+QLabel#acctState {{ background: transparent; }}
+QDialog#acctCreateDialog {{ background: {c['window']}; }}
+/* 卡片最右侧的管理 / 删除键：图标 + 四字文字说明，11px 统一字号 */
+QPushButton#acctCardBtn {{
+    background: {c['card_alt']}; color: {c['text_sub']};
+    border: 1px solid {c['border']}; border-radius: 8px;
+    padding: 2px 5px; font-size: 11px; text-align: left;
 }}
-QPushButton#acctTab:hover {{ border-color: {c['primary']}; }}
-QToolButton#acctTool {{
-    background: {c['card_alt']}; color: {c['text']}; border: 1px solid {c['border']};
-    border-radius: 12px; font-size: 12px; padding: 6px 2px;
-}}
-QToolButton#acctTool:hover {{ border-color: {c['primary']}; }}
+QPushButton#acctCardBtn:hover {{ border-color: {c['primary']}; color: {c['text']}; }}
+QPushButton#acctCardBtn[kind="delete"] {{ color: {c['danger']}; }}
+QPushButton#acctCardBtn[kind="delete"]:hover {{ border-color: {c['danger']}; }}
 QToolButton#acctLook {{
     background: transparent; border: 2px solid transparent; border-radius: 10px;
 }}
 QToolButton#acctLook:checked {{ border-color: {c['primary']}; }}
-QPushButton#acctMove {{ padding: 0px; font-size: 11px; border-radius: 6px; }}
+QWidget#acctEditor {{ background: transparent; }}
 QPushButton#acctBack {{
     background: transparent; color: {c['text_sub']}; border: 1px solid {c['border']};
     border-radius: 10px; padding: 8px; font-size: 13px;

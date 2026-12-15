@@ -43,13 +43,16 @@ def _src(rel: str) -> str:
 
 # ---------------------------------------------------------------- 卡片点选
 
-def test_clicking_account_card_text_or_dot_selects_that_account(qapp):
-    """点昵称 / 单选圆点也必须选中该账户，不能只剩默认账户被选中。"""
+def test_clicking_account_card_text_and_inline_buttons(qapp):
+    """昵称 / 积分 / 状态穿透选中卡片；左侧两键各自发信号且不被穿透。
+
+    单选圆点已删除：选中态只由卡片边框表示，不再有自绘圆点控件。
+    """
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QLabel
+    from PySide6.QtWidgets import QLabel, QPushButton
     from rewards_assistant.ui import theme
-    from rewards_assistant.ui.account_page import AccountCard, _RadioDot
+    from rewards_assistant.ui.account_page import AccountCard
 
     theme.set_scheme("light")
     instances.ensure_current_meta()
@@ -60,19 +63,39 @@ def test_clicking_account_card_text_or_dot_selects_that_account(qapp):
         {"id": ident, "label": "工作账号", "available": 100, "today": 10,
          "icon": "leaf", "color": "green", "is_preferred_default": False},
         theme.current())
-    got = []
+    got, managed, deleted = [], [], []
     card.clicked.connect(got.append)
+    card.manage_requested.connect(managed.append)
+    card.delete_requested.connect(deleted.append)
 
-    name = next(w for w in card.findChildren(QLabel)
-                if w.objectName() == "acctName")
-    dot = next(w for w in card.findChildren(_RadioDot))
-    for child in card.findChildren(QLabel) + card.findChildren(_RadioDot):
+    buttons = [b for b in card.findChildren(QPushButton)
+               if b.objectName() == "acctCardBtn"]
+    assert [b.property("kind") for b in buttons] == ["manage", "delete"]
+    assert [b.text() for b in buttons] == ["管理账户", "删除账户"], \
+        "两个按键带文字说明，不只靠图标"
+    row = card.layout()
+    assert row.itemAt(0).widget() is card.findChildren(QLabel)[0], \
+        "头像在最左侧"
+    actions = row.itemAt(row.count() - 1).layout()
+    assert actions is not None and actions.count() == 2, \
+        "两个操作键竖排在卡片最右侧"
+    assert all(actions.itemAt(i).widget() is b for i, b in enumerate(buttons))
+    for b in buttons:
+        assert not b.testAttribute(
+            Qt.WidgetAttribute.WA_TransparentForMouseEvents), b
+    labels = card.findChildren(QLabel)
+    assert len(labels) >= 4
+    for child in labels:
         assert child.testAttribute(
             Qt.WidgetAttribute.WA_TransparentForMouseEvents), child
 
-    QTest.mouseClick(name, Qt.MouseButton.LeftButton)
-    QTest.mouseClick(dot, Qt.MouseButton.LeftButton)
-    assert got == [ident, ident], got
+    for child in labels[:3]:
+        QTest.mouseClick(child, Qt.MouseButton.LeftButton)
+    assert got == [ident] * 3, got
+    QTest.mouseClick(buttons[0], Qt.MouseButton.LeftButton)
+    QTest.mouseClick(buttons[1], Qt.MouseButton.LeftButton)
+    assert managed == [ident] and deleted == [ident]
+    assert got == [ident] * 3, "点卡片内的操作键不该误触发选中"
 
 
 def test_account_page_defaults_to_current_account_not_preferred(qapp):
@@ -227,20 +250,41 @@ def test_launcher_wakes_most_recent_running_account_not_default():
 
 # ---------------------------------------------------------------- 账户页交互
 
-def test_account_tabs_follow_stack(qapp):
-    from PySide6.QtWidgets import QPushButton
+def test_account_page_has_back_button_and_inline_add_entry(qapp):
+    """单页化：返回键发信号，「+」在本页展开内联编辑区，不弹新窗口。"""
+    from PySide6.QtWidgets import QToolButton
     from rewards_assistant.ui.account_page import AccountPage
 
     instances.ensure_current_meta()
     page = AccountPage()
     page.refresh()
-    page.tab_create.click()
-    assert page.stack.currentIndex() == 1 and page.tab_create.isChecked()
-    back = next(b for b in page.findChildren(QPushButton)
-                if b.objectName() == "acctBack")
-    back.click()
-    assert page.stack.currentIndex() == 0
-    assert page.tab_choose.isChecked() and not page.tab_create.isChecked()
+    assert not hasattr(page, "stack")
+    seen = []
+    page.back_requested.connect(lambda: seen.append(True))
+    page.back_btn.click()
+    assert seen == [True], "返回键发出返回来源页信号"
+
+    from PySide6.QtWidgets import QPushButton
+
+    tools = page.findChildren(QToolButton)
+    assert not [b for b in tools if b.objectName() == "acctTool"], \
+        "底部管理 / 删除工具卡已删除"
+    assert len([b for b in page.findChildren(QPushButton)
+                if b.objectName() == "acctCardBtn"]) == 2 * len(page._cards)
+    assert page.editor.isHidden()
+    page.add_btn.click()
+    assert not page.editor.isHidden() and page.editor.mode == "create"
+    assert page.add_btn.isHidden()
+    page.editor.name_edit.setText("旅行")
+    page.editor.choose_look(3)
+    assert page.editor.appearance() == ("heart", "red")
+    created = []
+    page.account_created.connect(created.append)
+    page.editor.ok_btn.click()
+    assert len(created) == 1
+    assert page.editor.isHidden() and not page.add_btn.isHidden()
+    assert any(c.ident == created[0] for c in page._cards)
+    page.close()
 
 
 def test_deleting_a_running_other_account_is_rejected():

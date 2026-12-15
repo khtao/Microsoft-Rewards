@@ -90,7 +90,7 @@ def test_delete_account_button_only_on_current_environment_row(monkeypatch, tmp_
 
 
 def test_settings_input_controls_share_the_body_font_size(monkeypatch, tmp_path):
-    """时间框与环境名称都是 13px QLineEdit，时间框空态显示 --:--。"""
+    """06 卡的输入框已收成「账号设置」入口，只剩时间框一个 QLineEdit。"""
     from PySide6.QtWidgets import QApplication, QLineEdit
     monkeypatch.setenv("MS_REWARDS_HOME", str(tmp_path / "data"))
     app = QApplication.instance() or QApplication([])
@@ -99,9 +99,10 @@ def test_settings_input_controls_share_the_body_font_size(monkeypatch, tmp_path)
     app.processEvents()
     page = w.settings_page
     edits = page.findChildren(QLineEdit)
-    assert len(edits) == 2
+    assert len(edits) == 1 and edits[0] is page.time_input
     assert all(e.objectName() == "body" and e.font().pixelSize() == 13
                for e in edits), [(e.objectName(), e.font().pixelSize()) for e in edits]
+    assert page.account_settings_btn.text() == "账号设置"
     box = page.time_input
     assert box.placeholderText() == "--:--" and box.maxLength() == 5
     assert box.text() == ""

@@ -682,23 +682,17 @@ class SettingsPage(QWidget):
         lay.addWidget(ds)
 
         # 06 运行环境：与 01~05 同为 Card。账号删除与环境删除两个入口都
-        # 放在「当前环境」那一行，不单独成卡、不叠长说明小字。
+        # 放在「当前环境」那一行；名称输入 / 新建 / 切换三个控件收成一个
+        # 「账号设置」入口，点它进账户切换页，由那边的返回键回主界面。
         env = Card(number="06", title=tr(lang, "instance_title"),
                    color=theme.current()["primary"])
         self.env_rows = QVBoxLayout()
         self.env_rows.setSpacing(4)
         env.add_layout(self.env_rows)
-        self.env_name = QLineEdit()
-        self.env_name.setObjectName("body")
-        self.env_name.setPlaceholderText(tr(lang, "instance_name_hint"))
-        env.add(self.env_name)
-        new_env = QPushButton(tr(lang, "instance_new"))
-        new_env.clicked.connect(app.new_instance)
-        env.add(new_env)
-        switch = QPushButton(tr(lang, "instance_switch"))
-        switch.setObjectName("acctBack")
-        switch.clicked.connect(app.show_accounts)
-        env.add(switch)
+        self.account_settings_btn = QPushButton(tr(lang, "account_settings"))
+        self.account_settings_btn.setObjectName("acctBack")
+        self.account_settings_btn.clicked.connect(app.show_accounts)
+        env.add(self.account_settings_btn)
         lay.addWidget(env)
 
         # 工具：导出 / 抓取 / 恢复默认，都是一次点击的操作，不再是设置项
@@ -1061,6 +1055,7 @@ class ModernMainWindow(QWidget):
         self.account_page.account_created.connect(self.on_account_created)
         self.account_page.account_delete_requested.connect(
             lambda ident: self.delete_instance(ident, confirmed=True))
+        self.account_page.back_requested.connect(self._back_from_accounts)
         self.stack.addWidget(self.account_page)
         self.home = HomePage(self)
         self.home.claim_requested.connect(self._on_claim_requested)
@@ -1090,9 +1085,21 @@ class ModernMainWindow(QWidget):
         effects.stagger_enter(self.home.enter_widgets())
 
     def show_accounts(self) -> None:
+        # 记住从哪一页点进来的（通常是设置页的「账号设置」），返回时直接切
+        # 回去，不重新装配页面：设置页的滚动位置、开关状态都保持原样。
+        current = self.stack.currentWidget()
+        if current is not self.account_page:
+            self._account_return = current
         self.account_page.refresh()
         self.stack.setCurrentWidget(self.account_page)
         effects.stagger_enter(self.account_page.enter_widgets())
+
+    def _back_from_accounts(self) -> None:
+        target = getattr(self, "_account_return", None) or self.home
+        self.stack.setCurrentWidget(target)
+        if target is self.home:
+            self.home.refresh_account_identity()
+            self.refresh()
 
     def enter_account(self, ident: str) -> None:
         """进入选定账号；账号存在即可进入，没有登录门。
@@ -1120,11 +1127,8 @@ class ModernMainWindow(QWidget):
             QTimer.singleShot(0, self.controller.quit)
 
     def on_account_created(self, ident: str) -> None:
-        ok = instances.launch_instance(ident, enter=True)
-        detail = ("账户已创建，已在新窗口打开" if ok
-                  else "账户已创建，新窗口启动失败")
-        self.account_page.set_status(detail)
-        self.log(detail)
+        """只记一笔日志；新账号由用户点「进入账户」时经 enter_account 打开。"""
+        self.log(f"已创建账户：{instance_label(ident)}，等待进入账户")
 
     # ------------------------------------------------------------ 控制器信号
 
@@ -1540,25 +1544,6 @@ class ModernMainWindow(QWidget):
         self.log("已恢复默认设置")
 
     # ------------------------------------------------------------ 多开环境
-
-    def new_instance(self) -> None:
-        """建一个全新独立环境并启动独立进程；当前窗口的数据完全不动。"""
-        page = getattr(self, "settings_page", None)
-        label = page.env_name.text().strip() if page is not None else ""
-        try:
-            entry = instances.create_instance(label, self.lang)
-        except (RuntimeError, OSError) as exc:
-            self.home.set_detail("新建环境失败：" + str(exc))
-            self.log("新建环境失败：" + str(exc))
-            return
-        ok = instances.launch_instance(str(entry["id"]), enter=True)
-        if page is not None:
-            page.env_name.clear()
-            page.refresh_instances()
-        detail = (f"已启动独立环境：{entry['label']}（{entry['id']}）" if ok
-                  else f"环境 {entry['label']} 已创建，但新进程启动失败")
-        self.home.set_detail(detail)
-        self.log(detail)
 
     def open_instance(self, ident: str) -> None:
         """打开已存在的环境；同环境已运行时由它自己的单实例 IPC 唤醒并切主页。"""
