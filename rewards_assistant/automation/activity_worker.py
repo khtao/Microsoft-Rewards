@@ -41,6 +41,11 @@ from rewards_assistant.automation.browser import (browser_error_hint, cleanup_au
 # 等待可被停止按钮打断。
 INITIAL_WAIT_RANGE = (8.0, 10.0)
 
+# 首个自动打开的卡片常常只是把侧栏 / 落地页拉起来，点击本身不计分。
+# 因此按原有顺序完整打开一遍后，再按同一顺序补开一遍：首张卡片至少被打开
+# 两次，其余卡片的相对顺序完全不变，也不新增任何任务。
+ACTIVITY_PASSES = 2
+
 _ACTION_HINTS = {
     "search_start": "正在搜索",
     "round_end": "本轮搜索完成",
@@ -94,9 +99,13 @@ class ActivityWorker(QThread):
             debug_log.error("search", "拟人搜索运行异常", detail=detail)
 
     def run(self):
-        stats = {"total": len(self.tasks), "clicked": 0, "verified": 0,
+        # clicked 是「被点中过的卡片数」（跨两遍去重，界面显示 clicked/total）；
+        # clicks 是实际成功点击次数，passes 是遍数，便于运行日志排查首卡失效。
+        stats = {"total": len(self.tasks), "clicked": 0, "clicks": 0,
+                 "passes": ACTIVITY_PASSES, "verified": 0,
                  "missing": [], "unconfirmed": [], "stopped": False,
                  "error": "", "search": None, "search_error": ""}
+        clicked_indexes = set()
         pw = context = page = None
         automation_snapshot = None
         try:
@@ -153,38 +162,68 @@ class ActivityWorker(QThread):
                     rng=rng, human=human, bing_ready=bool(self.tasks)):
                 stats["error"] = "未找到活动卡片，请确认浏览器已登录相同账号"
                 return
-            for i, task in enumerate(self.tasks, 1):
-                if self._stop.is_set():
+            # 两遍都严格按 self.tasks 的原顺序：第一遍逐张打开一遍，第二遍
+            # 再从第一张开始按同样顺序补开一遍，解决首张卡片点了不计分的问题。
+            total_steps = len(self.tasks) * ACTIVITY_PASSES
+            step = 0
+            for pass_no in range(1, ACTIVITY_PASSES + 1):
+                if self._stop.is_set() or not self.tasks:
                     break
-                name = task.name
-                # 卡片可能在点击前一项后刷新或被导航走，重新进入官方界面查找。
-                if locate_activity(page, task) is None:
+                if pass_no > 1:
+                    # 上一遍点完最后一张后页面可能已被导航走，回到搜索主页
+                    # 重新打开侧栏，保证第二遍仍按原顺序找得到卡片。
                     open_rewards_panel(
-                        page, [task], stop=self._stop.is_set,
+                        page, self.tasks, stop=self._stop.is_set,
                         log=lambda _msg: self.progress.emit("正在查找活动卡片"),
                         rng=rng, human=human)
-                if self._stop.is_set():
-                    break
-                try:
-                    if not click_activity(page, task, rng=rng, human=human):
-                        stats["missing"].append(name)
-                        self.progress.emit(f"第 {i} 项未找到活动卡片")
-                        debug_log.warn("activity", "未找到可点击的活动卡片",
-                                       task=name, index=i)
-                        continue
-                    stats["clicked"] += 1
-                    # 不做逐项核验：完成后统一同步一次再刷新积分与任务状态。
-                    self.progress.emit(f"已点击第 {i} 项活动")
-                    debug_log.debug("activity", "活动卡片已点击", task=name,
-                                    index=i)
-                except Exception as exc:
-                    stats["unconfirmed"].append(name)
-                    self.progress.emit(f"第 {i} 项操作失败，已跳过")
-                    debug_log.error("activity", "活动卡片点击异常", exc=exc,
-                                    task=name, index=i)
-                if i < len(self.tasks) and not self._stop.is_set():
-                    lo, hi = sorted(self.gap_range)
-                    self._pause(jitter(lo, hi, rng))
+                debug_log.info("activity", "按原顺序打开活动卡片",
+                               pass_no=pass_no, passes=ACTIVITY_PASSES,
+                               tasks=len(self.tasks))
+                for i, task in enumerate(self.tasks, 1):
+                    if self._stop.is_set():
+                        break
+                    step += 1
+                    name = task.name
+                    # 卡片可能在点击前一项后刷新或被导航走，重新进入官方界面查找。
+                    if locate_activity(page, task) is None:
+                        open_rewards_panel(
+                            page, [task], stop=self._stop.is_set,
+                            log=lambda _msg: self.progress.emit("正在查找活动卡片"),
+                            rng=rng, human=human)
+                    if self._stop.is_set():
+                        break
+                    try:
+                        if not click_activity(page, task, rng=rng, human=human):
+                            # 第二遍找不到通常是第一遍已点成、卡片变完成态，
+                            # 静默跳过；从未点中过的才记为「未找到」。
+                            if (i - 1) in clicked_indexes:
+                                debug_log.debug("activity", "复点跳过已完成卡片",
+                                                task=name, index=i,
+                                                pass_no=pass_no)
+                            else:
+                                stats["missing"].append(name)
+                                self.progress.emit(f"第 {i} 项未找到活动卡片")
+                                debug_log.warn("activity", "未找到可点击的活动卡片",
+                                               task=name, index=i)
+                            continue
+                        stats["clicks"] += 1
+                        clicked_indexes.add(i - 1)
+                        stats["clicked"] = len(clicked_indexes)
+                        # 不做逐项核验：完成后统一同步一次再刷新积分与任务状态。
+                        self.progress.emit(
+                            f"再次打开第 {i} 项活动" if pass_no > 1
+                            else f"已点击第 {i} 项活动")
+                        debug_log.debug("activity", "活动卡片已点击", task=name,
+                                        index=i, pass_no=pass_no)
+                    except Exception as exc:
+                        stats["unconfirmed"].append(name)
+                        self.progress.emit(f"第 {i} 项操作失败，已跳过")
+                        debug_log.error("activity", "活动卡片点击异常", exc=exc,
+                                        task=name, index=i, pass_no=pass_no)
+                    # 跨遍也有间隔，整轮最后一次点击之后不再等待。
+                    if step < total_steps and not self._stop.is_set():
+                        lo, hi = sorted(self.gap_range)
+                        self._pause(jitter(lo, hi, rng))
 
             # ---- 拟人搜索：复用同一个 context/page，绝不关掉再重开浏览器 ----
             if self.search_params is not None and not self._stop.is_set():

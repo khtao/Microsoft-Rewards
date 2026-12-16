@@ -1092,7 +1092,22 @@ class Application(QObject):
                              timeout_ms=10000 if severe else 8000)
 
     def _log(self, message: str) -> None:
-        print(f"[{datetime.now():%H:%M:%S}] {message}", flush=True)
+        """日志是启动期的总闸门，绝不能因为控制台编码不支持中文而中断。"""
+        line = f"[{datetime.now():%H:%M:%S}] {message}"
+        try:
+            print(line, flush=True)
+        except UnicodeEncodeError:
+            # 入口 __main__.py 已把流改成 backslashreplace；这里是双重保险，
+            # 覆盖 stdout 被别的运行方式替换、且没有 reconfigure 的情况。
+            try:
+                out = sys.stdout
+                enc = getattr(out, "encoding", None) or "ascii"
+                out.write(line.encode(enc, "backslashreplace").decode(enc) + "\n")
+                out.flush()
+            except Exception:
+                pass
+        except (OSError, ValueError):
+            pass
 
     def _daily_housekeeping(self) -> None:
         """每天一次：删旧日志/导出包/浏览器快照 + 回收空闲内存。

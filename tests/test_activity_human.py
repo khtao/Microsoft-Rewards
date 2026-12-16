@@ -181,8 +181,13 @@ def test_open_rewards_panel_clicks_trigger_with_human(monkeypatch):
 
 # ---------------------------------------------------------------- 启动静置
 
-def _run_worker(monkeypatch, *, tasks, level=2, stop=False):
-    """用全套桩件同步跑一次 worker.run()，不启动真实浏览器。"""
+def _run_worker(monkeypatch, *, tasks, level=2, stop=False,
+                click_impl=None, stop_after_pause=None):
+    """用全套桩件同步跑一次 worker.run()，不启动真实浏览器。
+
+    ``click_impl(task, events)`` 可注入某次点击失败；``stop_after_pause``
+    在第 N 次任务间隔时按下停止，用来验证第二遍也能被立刻打断。
+    """
     events = []
     waits = []
     humans = []
@@ -234,8 +239,13 @@ def _run_worker(monkeypatch, *, tasks, level=2, stop=False):
         return True
 
     monkeypatch.setattr(aw, "open_rewards_panel", fake_panel)
-    monkeypatch.setattr(aw, "click_activity",
-                        lambda page, task, **kw: passed.append(kw.get("human")) or True)
+
+    def fake_click(page, task, **kw):
+        passed.append(kw.get("human"))
+        events.append(("click", task.name))
+        return True if click_impl is None else click_impl(task, events)
+
+    monkeypatch.setattr(aw, "click_activity", fake_click)
     monkeypatch.setattr(aw, "locate_activity", lambda page, task: object())
 
     worker = aw.ActivityWorker(tasks, browser_options={"level": level})
@@ -243,6 +253,8 @@ def _run_worker(monkeypatch, *, tasks, level=2, stop=False):
     def fake_pause(s):
         events.append(("pause", s))
         waits.append(s)
+        if stop_after_pause is not None and len(waits) == stop_after_pause:
+            worker.request_stop()
 
     monkeypatch.setattr(worker, "_pause", fake_pause)
     worker.completed.connect(lambda stats: stats_out.append(stats))
@@ -255,9 +267,11 @@ def _run_worker(monkeypatch, *, tasks, level=2, stop=False):
 def test_worker_waits_8_to_10_seconds_before_any_mouse_action(monkeypatch):
     waits, humans, passed, stats, _events = _run_worker(
         monkeypatch, tasks=[SimpleNamespace(name="每日活动")], level=3)
-    assert len(waits) == 1
+    # 第一个等待是 8~10 秒静置；第二个是两遍之间的任务间隔（5~10 秒）。
+    assert len(waits) == 2, waits
     assert 8.0 <= waits[0] <= 10.0, waits
-    assert 8.0 <= stats["initial_wait"] <= 10.0
+    assert waits[0] == stats["initial_wait"]
+    assert all(5.0 <= w <= 10.0 for w in waits[1:]), waits
     assert stats["level"] == 3
     assert humans == [3], "拟人强度来自设置里的 level"
     assert passed and all(hasattr(p, "human_click_box") for p in passed)
@@ -313,6 +327,69 @@ def test_bing_ready_skips_duplicate_navigation(monkeypatch):
     monkeypatch.setattr(act, "_has_task", lambda p, ts: True)
     assert act.open_rewards_panel(page, [], bing_ready=True)
     assert page.gotos == []
+
+
+# ---------------------------------------------------------------- 两遍顺序打开
+
+_TASKS = [SimpleNamespace(name=x) for x in ("每日活动", "拼图", "更多活动")]
+
+
+def test_first_card_and_every_card_are_opened_again_in_original_order(monkeypatch):
+    """首张卡片常被「预热点击」吞掉：按原顺序完整一遍后再同样顺序补一遍。"""
+    _waits, _humans, _passed, stats, events = _run_worker(
+        monkeypatch, tasks=_TASKS)
+    order = [name for kind, name in events if kind == "click"]
+    assert order == ["每日活动", "拼图", "更多活动"] * 2, order
+    assert stats["passes"] == 2
+    assert stats["clicks"] == 6 and stats["clicked"] == 3 == stats["total"]
+    assert stats["missing"] == [] and stats["unconfirmed"] == []
+    assert stats["error"] == ""
+
+
+def test_second_pass_reopens_panel_and_keeps_gap_before_last_click(monkeypatch):
+    """第二遍开始前重新打开侧栏；最后一次点击之后不再空等。"""
+    waits, _, _, _stats, events = _run_worker(monkeypatch, tasks=_TASKS)
+    panels = [e for e in events if e[0] == "panel"]
+    assert len(panels) >= 2, "第二遍开头要重新打开侧栏"
+    assert panels[0][1] is True, "第一遍沿用已静置好的搜索主页"
+    assert panels[1][1] is not True, "第二遍重新导航后再打开侧栏"
+    # 1 次初始静置 + (6 次点击 - 1) 次任务间隔
+    assert len(waits) == 6, waits
+    assert events[-1] == ("click", "更多活动"), "最后一次点击后不再空等"
+
+
+def test_second_pass_skips_card_that_became_completed(monkeypatch):
+    """第二遍找不到已完成的卡片时静默跳过，不误报「未找到」。"""
+    def impl(task, events):
+        nth = sum(1 for kind, name in events
+                  if kind == "click" and name == task.name)
+        return not (task.name == "拼图" and nth == 2)
+
+    _, _, _, stats, events = _run_worker(
+        monkeypatch, tasks=_TASKS, click_impl=impl)
+    # 事件记的是「按原顺序打开」的尝试，两遍仍是同一顺序；失败的那次
+    # 不计入实际点击次数，也不会被当成「未找到」误报。
+    assert [n for k, n in events if k == "click"] == \
+        ["每日活动", "拼图", "更多活动"] * 2
+    assert stats["missing"] == [], "第一遍已点中的卡片不该算未找到"
+    assert stats["clicked"] == 3 and stats["clicks"] == 5
+
+
+def test_stop_interrupts_second_pass(monkeypatch):
+    """两遍之间按下停止，第二遍不再继续点。"""
+    _, _, _, stats, events = _run_worker(
+        monkeypatch, tasks=_TASKS, stop_after_pause=4)
+    order = [name for kind, name in events if kind == "click"]
+    assert len(order) < 6, order
+    assert stats["stopped"] is True
+    assert stats["clicks"] == len(order)
+
+
+def test_two_pass_policy_is_documented_in_source():
+    src = (ROOT / "rewards_assistant" / "automation" / "activity_worker.py").read_text("utf-8")
+    assert "ACTIVITY_PASSES = 2" in src
+    assert 'f"再次打开第 {i} 项活动"' in src
+    assert "clicked_indexes" in src
 
 
 def test_initial_wait_range_is_documented_in_source():

@@ -24,6 +24,54 @@ from __future__ import annotations
 import os
 import sys
 
+
+def _make_console_safe() -> None:
+    """冻结的 Windows 窗口程序里 stdout/stderr 按系统区域码是 cp1252。
+
+    ``console=False`` 时 PyInstaller 仍提供文本流，编码取自 locale；启动早期
+    ``_setup_fonts`` 打印中文日志会抛 ``UnicodeEncodeError``，直接弹出
+    "Unhandled exception in script" 并终止进程。只把错误策略改成
+    ``backslashreplace``（不改编码本身），不可编码字符变成 ASCII 转义，
+    正常 UTF-8 终端与 debug.log 的 UTF-8 落盘都不受影响。
+    必须在任何中文输出、任何业务模块导入之前执行。
+    """
+    for name in ("stdout", "stderr"):
+        stream = getattr(sys, name, None)
+        if stream is None:
+            continue
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            try:
+                reconfigure(errors="backslashreplace")
+                continue
+            except (OSError, ValueError, AttributeError):
+                pass
+        # 少数冻结运行时不提供 reconfigure：包一层安全 writer，让项目里
+        # 其它模块的中文 print（automation/api、browser、geo 等）同样不会崩。
+        class _SafeStream:
+            def __init__(self, inner):
+                self._inner = inner
+                self.encoding = getattr(inner, "encoding", None) or "ascii"
+
+            def write(self, text):
+                try:
+                    return self._inner.write(text)
+                except UnicodeEncodeError:
+                    return self._inner.write(
+                        text.encode(self.encoding, "backslashreplace")
+                            .decode(self.encoding))
+
+            def flush(self):
+                return self._inner.flush()
+
+            def __getattr__(self, key):
+                return getattr(self._inner, key)
+
+        setattr(sys, name, _SafeStream(stream))
+
+
+_make_console_safe()
+
 if not __package__:
     from pathlib import Path
 
