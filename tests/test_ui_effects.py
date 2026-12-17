@@ -209,7 +209,7 @@ def test_hidden_keys_are_fixed_to_defaults_and_groups_stay_editable():
 
     patch = vm.defaults_patch()
     sp = patch["search_panel"]
-    assert sp["level"] == 2 and sp["repeat"] == vm.REPEAT_DEFAULT == 16
+    assert sp["level"] == 2 and sp["repeat"] == vm.REPEAT_DEFAULT == 20
     assert sp["keywords"] == "" and sp["keyword_sources"] == tuple(vm.DEFAULT_SOURCES)
     # 默认档位必须带齐 6 项拟人参数
     for key in vm.INTENSITY_PARAM_KEYS:
@@ -235,7 +235,7 @@ def test_reset_patch_restores_both_hidden_and_visible():
     assert patch["auto_run_times"] == ["09:00"]
     assert patch["launch_at_login"] is False
     assert patch["sync_interval_minutes"] == 60
-    assert patch["search_panel"]["repeat"] == 16
+    assert patch["search_panel"]["repeat"] == 20
     assert patch["search_panel"]["level"] == 2
     assert "ui_reduce_motion" not in patch
     assert "sleep_until_day" not in patch and "prune_version" not in patch
@@ -378,17 +378,20 @@ def test_intensity_profiles_cover_three_levels_and_five_displayed_params():
     keys = {row[0] for row in vm.DEFAULT_SUMMARY_ROWS}
     assert keys == {"repeat", "round_seconds", "enter_rate",
                     "click_prob", "scroll_screens"}
+    # repeat 已从档位表剥离：轮数统一由 SEARCH_ROUNDS 提供，与强度无关
+    assert vm.SEARCH_ROUNDS == 20
+    assert all("repeat" not in p for p in vm.INTENSITY_PROFILES.values())
     for choice, profile in vm.INTENSITY_PROFILES.items():
-        for key in keys | set(vm.INTENSITY_PARAM_KEYS):
-            assert key in profile, (choice, key)
-        assert profile["repeat"] >= 1
+        assert (keys | set(vm.INTENSITY_PARAM_KEYS)) - {"repeat"} <= set(profile)
+        full = vm.intensity_profile(choice)
+        assert full["repeat"] == vm.SEARCH_ROUNDS
         lo, hi = profile["round_seconds"]
         assert 0 < lo < hi <= profile["max_round_seconds"]
         assert 0 <= profile["enter_rate"] <= 1
         assert 0 <= profile["click_prob"] <= 1
         assert profile["scroll_screens"] > 0
-    # 5 项显示参数随档位彼此不同
-    for key in keys:
+    # 除搜索轮数外的 4 项显示参数随档位彼此不同
+    for key in keys - {"repeat"}:
         assert len({str(vm.INTENSITY_PROFILES[c][key]) for c in vm.INTENSITY_PROFILES}) == 3, key
 
 
@@ -398,7 +401,7 @@ def test_middle_profile_matches_api_run_human_search_defaults():
     from rewards_assistant.automation import api
     sig = inspect.signature(api.run_human_search)
     mid = vm.intensity_profile("中")
-    assert sig.parameters["repeat"].default == mid["repeat"] == 16
+    assert sig.parameters["repeat"].default == mid["repeat"] == 20
     assert sig.parameters["level"].default == mid["level"] == 2
     assert sig.parameters["round_seconds"].default == mid["round_seconds"]
     assert sig.parameters["enter_rate"].default == mid["enter_rate"]
@@ -428,12 +431,12 @@ def test_intensity_switch_writes_all_five_params_at_once():
 
 
 def test_default_settings_summary_is_five_rows_and_follows_intensity():
-    # 首行是「至多 N 轮，根据任务进度，目前搜索 M 轮」：N 是档位上限，
+    # 首行是「至多 N 轮，根据任务进度，目前搜索 M 轮」：N 统一为 20，
     # M = min(ceil(剩余积分÷3), N)，随官方任务进度变化。
     zh = dict(vm.default_settings_summary(
         dict(vm.UI_DEFAULTS), "zh", current_rounds=16))
     assert len(zh) == len(vm.DEFAULT_SUMMARY_ROWS) == 5
-    assert zh["搜索轮数"] == "至多 16 轮，根据任务进度，目前搜索 16 轮"
+    assert zh["搜索轮数"] == "至多 20 轮，根据任务进度，目前搜索 16 轮"
     assert zh["单轮耗时"] == "16–29 秒"
     assert zh["回车提交"] == "50%"
     assert zh["结果点击"] == "35%"
@@ -447,21 +450,21 @@ def test_default_settings_summary_is_five_rows_and_follows_intensity():
     high = dict(vm.default_settings_summary(
         {"ui_search_level": "高", "ui_intensity_params": vm.intensity_profile("高")},
         "zh", current_rounds=12))
-    # 强度=高时上限 12，本轮按任务进度计划 12 轮
-    assert high == {"搜索轮数": "至多 12 轮，根据任务进度，目前搜索 12 轮", "单轮耗时": "24–40 秒",
+    # 强度=高时轮数上限仍是 20，本轮按任务进度计划 12 轮
+    assert high == {"搜索轮数": "至多 20 轮，根据任务进度，目前搜索 12 轮", "单轮耗时": "24–40 秒",
                     "回车提交": "70%", "结果点击": "55%", "滚动屏数": "2 屏"}
 
     en = dict(vm.default_settings_summary(
         {"ui_search_level": "中", "ui_intensity_params": vm.intensity_profile("中")},
         "en", current_rounds=7))
     assert en["Search rounds"] == (
-        "Up to 16 rounds, 7 planned now based on task progress")
+        "Up to 20 rounds, 7 planned now based on task progress")
     assert en["Round length"] == "16–29 sec"
     assert en["Enter submits"] == "50%"
     assert en["Result clicks"] == "35%"
     assert en["Result scrolling"] == "1.2 screens"
     fallback = dict(vm.default_settings_summary(dict(vm.UI_DEFAULTS), "zh"))
-    assert fallback["搜索轮数"] == "至多 16 轮，根据任务进度，目前搜索 0 轮"
+    assert fallback["搜索轮数"] == "至多 20 轮，根据任务进度，目前搜索 0 轮"
 
 
 def test_intensity_params_are_persisted_and_transmitted_to_classic_chain():
@@ -498,31 +501,31 @@ def test_intensity_upgrade_patch_completes_old_search_panel_without_overwriting(
     assert vm.intensity_upgrade_patch(S({vm.INTENSITY_MARKER: True})) == {}
 
 
-def test_repeat_upgrade_patch_aligns_legacy_presets_by_level():
-    """存量档位预设按当前 20/16/12 重新对齐；用户自定义值不动。"""
+def test_repeat_upgrade_patch_unifies_legacy_presets_to_20():
+    """存量档位预设一律对齐到统一 20 次；用户自定义值不动。"""
     class S(dict):
         def get(self, k, d=None):
             return dict.get(self, k, d)
 
-    # 用户截图里的场景：中档配置里仍是旧中档 12 → 应变为 16
+    # 用户截图里的场景：中档配置里仍是旧中档 12 → 应变为 20
     p = vm.repeat_upgrade_patch(S({"search_panel": {"repeat": 12, "level": 2}}))
-    assert p["search_panel"]["repeat"] == 16
+    assert p["search_panel"]["repeat"] == 20
     assert p[vm.REPEAT_PRESET_MARKER] is True
-    assert vm.repeat_upgrade_patch(S({"search_panel": {"repeat": 16, "level": 3}}))[
-        "search_panel"]["repeat"] == 12
-    assert vm.repeat_upgrade_patch(S({"search_panel": {"repeat": 8, "level": 1}}))[
-        "search_panel"]["repeat"] == 20
-    assert vm.repeat_upgrade_patch(S({"search_panel": {"repeat": 5, "level": 2}}))[
-        "search_panel"]["repeat"] == 16
+    # 旧高档 12 / 中档 16 / 低档 20 / 更早的 8、5 都统一为 20，与 level 无关
+    for level in (1, 2, 3):
+        for cap in (5, 8, 12, 16):
+            assert vm.repeat_upgrade_patch(
+                S({"search_panel": {"repeat": cap, "level": level}}))[
+                    "search_panel"]["repeat"] == 20, (level, cap)
     # 真正自定义过的值一律保留
     for cap in (7, 30, 100, 300, 0):
         patch = vm.repeat_upgrade_patch(S({"search_panel": {"repeat": cap}}))
         assert "search_panel" not in patch, cap
         assert patch[vm.REPEAT_PRESET_MARKER] is True
-    # 带早期标记的配置仍需按当前预设再对齐一次
+    # 带旧档位标记的配置仍需按统一口径再对齐一次
     old_marked = S({"search_panel": {"repeat": 12, "level": 2},
-                    "ui_repeat_default_16": True})
-    assert vm.repeat_upgrade_patch(old_marked)["search_panel"]["repeat"] == 16
+                    "ui_repeat_preset_20_16_12": True})
+    assert vm.repeat_upgrade_patch(old_marked)["search_panel"]["repeat"] == 20
     assert vm.repeat_upgrade_patch(S({vm.REPEAT_PRESET_MARKER: True})) == {}
 
 

@@ -396,7 +396,7 @@ UI_DEFAULTS: Dict[str, Any] = {
     # 02 运行设置（全部映射到经典 Settings 键）
     "ui_search_level": "中",          # → search_panel.level 1/2/3
     "ui_auto_sync": True,             # → sync_interval_minutes 0 / ui_sync_interval
-    "ui_repeat": 16,                  # → search_panel.repeat（强度档位的最多次数）
+    "ui_repeat": 20,                  # → search_panel.repeat（统一轮数，与强度无关）
     "ui_sync_interval": 60,           # → sync_interval_value_minutes
     "ui_remind_enabled": True,        # → remind_time "" / ui_remind_time
     "ui_remind_time": "09:00",        # → remind_time_value
@@ -413,7 +413,7 @@ UI_DEFAULTS: Dict[str, Any] = {
     # 03 定时计划
     "ui_schedule_enabled": False,     # → auto_run_enabled
     "ui_schedule_times": ["09:00"],  # → auto_run_times
-    "ui_search_cap": 16,             # → search_panel.repeat（与 ui_repeat 同源）
+    "ui_search_cap": 20,             # → search_panel.repeat（与 ui_repeat 同源）
     # 统一管理组：一个控件同时写多个经典键（见 pref_to_settings）
     "ui_sync_mode": "60",            # 关 / 15 / 30 / 60 分钟
     "ui_remind_mode": True,          # 早晚提醒一起开关
@@ -556,10 +556,14 @@ def pref_to_settings(prefs: dict, key: str, value: Any) -> dict:
                "ui_calendar_view", "ui_log_enabled"):
         return {key: value}
     if key == "ui_search_level":
-        # 「统一管理」：一个控件一次写齐 6 项拟人参数（其余参数也随档位联动）。
-        return search_patch(**intensity_profile(str(value)))
+        # 「统一管理」：一个控件一次写齐档位参数；搜索轮数统一为 SEARCH_ROUNDS，
+        # 不随强度联动，这里剥离 repeat，由 _search_panel_from_prefs 按当前
+        # ui_repeat 原样写回（用户自定义值也不会被切档覆盖）。
+        params = intensity_profile(str(value))
+        params.pop("repeat", None)
+        return search_patch(**params)
     if key in ("ui_repeat", "ui_search_cap"):
-        # 上限完全由拟人强度档位决定；这里只做整数转换，不再叠加区间夹逼。
+        # 轮数与拟人强度无关；这里只做整数转换，不再叠加区间夹逼。
         return search_patch(repeat=int(value))
     if key == "ui_keywords":
         return search_patch(keywords=str(value))
@@ -637,36 +641,31 @@ def _search_panel_from_prefs(p: dict) -> dict:
     return out
 
 
-REPEAT_DEFAULT = 16      # 中档强度的「最多次数」，也是所有回退值
-# 标记名与预设值绑定：带早期标记的存量配置仍需按当前预设再对齐一次，
+SEARCH_ROUNDS = 20       # 搜索轮数唯一口径：三档强度一律 20 次
+REPEAT_DEFAULT = SEARCH_ROUNDS   # 所有回退值也用同一个数
+# 标记名与统一口径绑定：带旧档位标记的配置仍需按 20 再对齐一次，
 # 独立的新标记负责触发这一步。
-REPEAT_PRESET_MARKER = "ui_repeat_preset_20_16_12"
-# 历史档位预设值（含更早的 5）。与新预设 20/16/12 重合的 12、16 也要
-# 按当前档位重新对齐，否则「中档却显示至多 12 轮」会一直留在存量配置里。
+REPEAT_PRESET_MARKER = "ui_repeat_unified_20"
+# 历史档位预设值（含更早的 5）。低/中/高曾分别是 20/16/12，其中 12、16
+# 必须统一升到 20，否则存量配置里「至多 12 轮」会一直留着。
 LEGACY_REPEAT_VALUES = frozenset({5, 8, 12, 16})
 
 
 def repeat_upgrade_patch(settings) -> dict:
-    """把历史档位预设值对齐到当前 20 / 16 / 12；用户自定义值原样保留。
+    """把历史档位预设值统一对齐到 20 次；用户自定义值原样保留。
 
     ``SIMPLIFY_MARKER`` 已经写过的配置不会再走 ``defaults_patch()``，
-    这里用独立标记补一次。只处理落在历史预设集合内的数值：例如存量中档
-    配置里 ``repeat=12`` 会按当前档位改成 16，高档里 ``repeat=16`` 改成
-    12；用户自己填的 7 / 30 / 100 一律不动。
+    这里用独立标记补一次。只处理落在历史预设集合内的数值：存量配置里
+    ``repeat=12`` / ``16`` / ``8`` / ``5`` 一律改为 20；用户自己填的
+    7 / 30 / 100 一律不动。对齐结果与当前强度档位无关。
     """
     if settings.get(REPEAT_PRESET_MARKER):
         return {}
     sp = _search_panel(settings)
     repeat = _safe_int(sp.get("repeat", REPEAT_DEFAULT), REPEAT_DEFAULT)
-    try:
-        level = int(sp.get("level", 2) or 2)
-    except (TypeError, ValueError):
-        level = 2
-    wanted = intensity_profile(
-        LEVEL_TO_CHOICE.get(max(1, min(3, level)), "中"))["repeat"]
-    if repeat in LEGACY_REPEAT_VALUES and repeat != wanted:
+    if repeat in LEGACY_REPEAT_VALUES and repeat != SEARCH_ROUNDS:
         upgraded = dict(sp)
-        upgraded["repeat"] = wanted
+        upgraded["repeat"] = SEARCH_ROUNDS
         return {"search_panel": upgraded, REPEAT_PRESET_MARKER: True}
     return {REPEAT_PRESET_MARKER: True}
 
@@ -775,16 +774,18 @@ INTENSITY_PARAM_KEYS: Sequence[str] = (
     "gap_seconds", "enter_rate", "click_prob", "scroll_screens",
 )
 
+# 搜索轮数不再属于强度档位：三档共用 SEARCH_ROUNDS = 20，切档只改变
+# 单轮耗时、间隔、回车提交、结果点击、滚动屏数等节奏参数。
 INTENSITY_PROFILES: Dict[str, Dict[str, Any]] = {
-    "低": dict(level=1, repeat=20,
+    "低": dict(level=1,
                round_seconds=(10.0, 18.0), max_round_seconds=20.0,
                gap_seconds=(2.0, 6.0), enter_rate=0.35,
                click_prob=0.20, scroll_screens=0.6),
-    "中": dict(level=2, repeat=16,
+    "中": dict(level=2,
                round_seconds=(16.0, 29.0), max_round_seconds=30.0,
                gap_seconds=(3.0, 12.0), enter_rate=0.50,
                click_prob=0.35, scroll_screens=1.2),
-    "高": dict(level=3, repeat=12,
+    "高": dict(level=3,
                round_seconds=(24.0, 40.0), max_round_seconds=45.0,
                gap_seconds=(6.0, 18.0), enter_rate=0.70,
                click_prob=0.55, scroll_screens=2.0),
@@ -804,8 +805,14 @@ INTENSITY_MARKER = "ui_intensity_profile_v1"
 
 
 def intensity_profile(choice: str) -> Dict[str, Any]:
-    """返回某个强度档位的完整参数副本；未知值一律回落到默认「中」。"""
-    return dict(INTENSITY_PROFILES.get(str(choice), INTENSITY_PROFILES["中"]))
+    """返回某个强度档位的完整参数副本；未知值一律回落到默认「中」。
+
+    ``repeat`` 是独立于强度的统一轮数，在这里补齐，保证所有读取档位参数的
+    调用点（默认写入、旧配置补齐、摘要、上限）拿到同一个 20。
+    """
+    out = dict(INTENSITY_PROFILES.get(str(choice), INTENSITY_PROFILES["中"]))
+    out["repeat"] = SEARCH_ROUNDS
+    return out
 
 
 def intensity_upgrade_patch(settings) -> dict:
@@ -827,10 +834,10 @@ def intensity_upgrade_patch(settings) -> dict:
 
 
 def repeat_cap(prefs: dict) -> int:
-    """当前强度档位写入 ``search_panel.repeat`` 的「至多 N 轮」上限。
+    """写入 ``search_panel.repeat`` 的「至多 N 轮」上限（统一 20 次）。
 
-    摘要与经典 ``SearchRunner.for_pending()`` 都从这里取 cap，保证设置页
-    显示的上限就是执行链路真正使用的上限。
+    三档强度共用同一个轮数；摘要与经典 ``SearchRunner.for_pending()``
+    都从这里取 cap，保证设置页显示的上限就是执行链路真正使用的上限。
     """
     params = intensity_profile(prefs.get("ui_search_level", "中"))
     params.update(prefs.get("ui_intensity_params") or {})
@@ -844,7 +851,8 @@ def default_settings_summary(prefs: dict, lang: str = "zh",
 
     ``current_rounds`` 由界面按官方任务快照算出（``pending.planned_rounds``），
     即「根据任务进度，目前搜索 M 轮」。首行写「至多 N 轮」而不是固定次数：
-    M 每次都按「剩余积分 ÷ 3 向上取整」与档位上限取小，任务做完就归零。
+    M 每次都按「剩余积分 ÷ 3 向上取整」与统一轮数上限取小，任务做完就归零。
+    上限与拟人强度档位无关，三档都是 20 次。
     """
     en = lang == "en"
     params = intensity_profile(prefs.get("ui_search_level", "中"))

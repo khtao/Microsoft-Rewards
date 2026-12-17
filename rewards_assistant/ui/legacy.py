@@ -123,7 +123,7 @@ class SearchRunner(QObject):
     @staticmethod
     def defaults() -> dict:
         return dict(
-            repeat=16, level=2,
+            repeat=20, level=2,
             round_seconds=(16.0, 29.0),
             gap_seconds=(3.0, 12.0),
             click_prob=0.35,
@@ -147,9 +147,9 @@ class SearchRunner(QObject):
             return None
         tasks = store.tasks_of_day(day)
         # 只运行电脑端搜索：Edge 桌面浏览器不能冒充移动搜索进度。
-        # 次数 = min(剩余积分÷3 的次数, 强度档位的最多次数)，除此之外不设
+        # 次数 = min(剩余积分÷3 的次数, 统一搜索轮数上限 20)，除此之外不设
         # 任何上限或保底。与设置页摘要「目前搜索 M 轮」共用 planned_rounds()。
-        repeat = planned_rounds(tasks, p.get("repeat", 16))
+        repeat = planned_rounds(tasks, p.get("repeat", 20))
         if repeat <= 0:
             return None
         p["repeat"] = repeat
@@ -232,9 +232,9 @@ class SearchPanel(QWidget):
         g = QGridLayout(box)
         g.setVerticalSpacing(8)
         self.spin_repeat = NoWheelSpinBox()
-        # 控件只做输入合法性约束；业务上限唯一来源是强度档位，不在这里夹逼。
+        # 控件只做输入合法性约束；轮数统一为 20 次、与强度无关，不在这里夹逼。
         self.spin_repeat.setRange(0, 1000000)
-        self.spin_repeat.setValue(16)
+        self.spin_repeat.setValue(20)
         self.spin_repeat.setSuffix(" 轮")
         self.cmb_level = NoWheelComboBox()
         self.cmb_level.addItems([LEVEL_TIP[i] for i in (1, 2, 3)])
@@ -285,7 +285,7 @@ class SearchPanel(QWidget):
         if not isinstance(values, dict):
             return
         try:
-            self.spin_repeat.setValue(int(values.get("repeat", 16)))
+            self.spin_repeat.setValue(int(values.get("repeat", 20)))
             level = int(values.get("level", 2))
         except (TypeError, ValueError, OverflowError):
             level = 2
@@ -379,7 +379,7 @@ class SearchPanel(QWidget):
     def _collect(self) -> dict:
         """与定时任务共用一套固定默认参数，不再从旧设置继承危险选项。
 
-        拟人强度档位统一控制的 6 项参数（搜索轮数 / 单轮耗时 / 回车提交 / 结果
+        拟人强度档位控制节奏参数（单轮耗时 / 回车提交 / 结果
         点击 / 滚动屏数）从经典 ``search_panel`` 透传给
         api.run_human_search，保证设置页显示的值就是真实执行值。
         """

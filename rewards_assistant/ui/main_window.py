@@ -856,7 +856,7 @@ class SettingsPage(QWidget):
     def current_search_rounds(self) -> int:
         """「本次搜索 M 轮」：与 SearchRunner.for_pending() 完全同源。
 
-        强度档位的 repeat 只是上限；这里按官方同步快照里尚缺的电脑端搜索
+        统一的 20 轮只是上限；这里按官方同步快照里尚缺的电脑端搜索
         次数取小，因此显示的数字就是下一次点「自动完成任务」真正会跑的轮数。
         """
         try:
@@ -976,7 +976,7 @@ class ModernMainWindow(QWidget):
                 current_level = 2
             self.settings.update({**vm.defaults_patch(current_level),
                                   vm.SIMPLIFY_MARKER: True})
-        # 把历史档位预设值对齐到当前 20/16/12（用户自定义过的值不动）。
+        # 把历史档位预设值统一对齐到 20 次（用户自定义过的值不动）。
         repeat_patch = vm.repeat_upgrade_patch(self.settings)
         if repeat_patch:
             self.settings.update(repeat_patch)

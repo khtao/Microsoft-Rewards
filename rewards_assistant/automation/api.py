@@ -159,7 +159,7 @@ def fetch_keywords(sources=("baidu", "weibo", "toutiao", "zhihu", "bing", "sina"
 # ------------------------------------------------------------------ 主接口
 def run_human_search(
         *,
-        repeat: int = 16,
+        repeat: int = 20,
         keywords: list | None = None,
         keyword_sources=("baidu", "weibo", "toutiao", "zhihu", "bing", "sina"),
         keyword_limit: int = 40,
@@ -209,7 +209,7 @@ def run_human_search(
 
     参数
     ----
-    repeat            : 搜索轮数（重复次数）
+    repeat            : 搜索轮数（重复次数），默认统一 20 次，与拟人强度无关
     keywords          : 额外自定义关键词，与实时热搜混合
     keyword_sources   : 热搜来源，见 trends.HTTP_SOURCES
     refresh_every     : 每 N 轮重新抓一次热搜；0 表示只在开头抓一次
