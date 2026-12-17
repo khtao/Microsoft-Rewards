@@ -650,6 +650,12 @@ class Application(QObject):
                   f"状态将在运行结束后统一同步核验")
         if stats.get("error"):
             self._log("活动点击错误：" + stats["error"])
+        if stats.get("verify_rounds"):
+            delta = stats.get("points_delta")
+            delta_text = "积分口径未读到" if delta is None else f"积分变化 {int(delta):+d} 分"
+            self._log(f"核验完成：确认 {int(stats.get('verified', 0) or 0)}/{stats['total']} 项，"
+                      f"补点 {len(stats.get('reclicks') or [])} 次，{delta_text}；"
+                      f"未确认 {len(stats.get('unverified') or [])} 项")
         search = stats.get("search") or {}
         if search:
             self._log(f"同一浏览器内拟人搜索完成：成功 {search.get('ok', 0)} / "

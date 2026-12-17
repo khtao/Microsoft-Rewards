@@ -228,17 +228,19 @@ def test_activity_selection_includes_tasks_without_links():
     assert [t.key for t in pending_activity_items(tasks)] == ['more:0', 'dailyset:0']
 
 
-def test_activity_run_never_does_official_verification():
-    """运行期间不做逐项核验；整轮结束后由控制器统一同步一次。"""
+def test_activity_run_verifies_without_writing_state():
+    """点击一轮后只读核验并定向补点；不写库、不代替点击，结束仍统一同步。"""
     from pathlib import Path
     root = Path(__file__).resolve().parents[1]
     worker = (root / "rewards_assistant" / "automation" / "activity_worker.py").read_text("utf-8")
     click = (root / "rewards_assistant" / "automation" / "activity_click.py").read_text("utf-8")
+    verify = (root / "rewards_assistant" / "automation" / "activity_verify.py").read_text("utf-8")
     app = (root / "rewards_assistant" / "runtime" / "app.py").read_text("utf-8")
     assert "confirmed_completed" not in worker and "confirmed_completed" not in click
-    assert "fetch_dashboard" not in worker
-    assert "核验失败" not in worker
-    assert "官方已确认完成" not in worker
+    assert "fetch_dashboard" not in worker and "fetch_dashboard" not in verify
+    assert "sync_once(" not in worker and "upsert_tasks(" not in verify
+    assert "decide_reclicks(" in worker and "VERIFY_WAIT" in worker
+    assert "read_official_state" in verify and "points_delta" in verify
     assert "官方确认" not in app
     assert "运行结束后统一同步" in app
 

@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
-"""自动完成任务：浏览器静置 8~10 秒 + 全程拟人鼠标轨迹的回归。
+"""自动完成任务：浏览器静置 8~10 秒 + 全程拟人鼠标轨迹 + 核验驱动补点的回归。
 
 用户报告的期望：有未完成的每日活动 / 日常任务时，打开浏览器后先等
 8~10 秒再移动鼠标点卡片；移动鼠标一律带噪声（时间抖动、贝塞尔轨迹），
-且噪声强度随设置里的拟人强度档位（低/中/高 = 1/2/3）变化。
+且噪声强度随设置里的拟人强度档位（低/中/高 = 1/2/3）变化。点击一轮后
+延时核验任务完成态与积分，只对未确认的卡片补点。
 """
 from __future__ import annotations
 
@@ -12,8 +13,10 @@ from types import SimpleNamespace
 import pytest
 
 from rewards_assistant.automation import activity_click as act
+from rewards_assistant.automation import activity_verify as av
 from rewards_assistant.automation import activity_worker as aw
 from rewards_assistant.automation import human as hm
+from rewards_assistant.core.readonly_report import Card, Group, Report
 
 ROOT = __import__("pathlib").Path(__file__).resolve().parents[1]
 
@@ -179,14 +182,32 @@ def test_open_rewards_panel_clicks_trigger_with_human(monkeypatch):
     assert len(clicks) == 1
 
 
-# ---------------------------------------------------------------- 启动静置
+# ---------------------------------------------------------------- 启动静置与核验桩件
+
+_TASKS = [SimpleNamespace(name=x) for x in ("每日活动", "拼图", "更多活动")]
+
+
+def _official(tasks, completed_names, *, today=10, available=100):
+    """构造一次只读核验的官方状态：完成态 + 今日/可用积分。"""
+    cards = [Card(name=t.name, description="", section="daily", points=10,
+                  earned=10 if t.name in completed_names else 0,
+                  completed=t.name in completed_names, source="rsc",
+                  offer_id=str(getattr(t, "offer_id", "") or ""))
+             for t in tasks]
+    report = Report(points={"available": available, "today": today,
+                            "claimable": 0},
+                    groups=[Group(key="daily", label="每日活动", items=cards)])
+    return av.OfficialState(report, True)
+
 
 def _run_worker(monkeypatch, *, tasks, level=2, stop=False,
-                click_impl=None, stop_after_pause=None):
-    """用全套桩件同步跑一次 worker.run()，不启动真实浏览器。
+                click_impl=None, stop_after_pause=None, verify_impl=None,
+                max_passes=None):
+    """用全套桩件同步跑一次 worker.run()，不启动真实浏览器、不发网络请求。
 
-    ``click_impl(task, events)`` 可注入某次点击失败；``stop_after_pause``
-    在第 N 次任务间隔时按下停止，用来验证第二遍也能被立刻打断。
+    ``verify_impl(round_no, events)`` 决定第 N 轮核验看到的官方状态；第一次
+    核验调用是点击前基线（未完成、今日积分 0）。``click_impl(task, events)``
+    可注入某次点击失败；``stop_after_pause`` 在第 N 次等待时按下停止。
     """
     events = []
     waits = []
@@ -233,6 +254,7 @@ def _run_worker(monkeypatch, *, tasks, level=2, stop=False,
                         lambda *a, **k: (Ctx(), None))
     monkeypatch.setattr(aw, "find_edge_binary", lambda: "edge")
     monkeypatch.setattr(aw, "Human", FakeHuman)
+
     def fake_panel(page, ts, **kw):
         events.append(("panel", kw.get("bing_ready")))
         passed.append(kw.get("human"))
@@ -248,7 +270,21 @@ def _run_worker(monkeypatch, *, tasks, level=2, stop=False,
     monkeypatch.setattr(aw, "click_activity", fake_click)
     monkeypatch.setattr(aw, "locate_activity", lambda page, task: object())
 
-    worker = aw.ActivityWorker(tasks, browser_options={"level": level})
+    verify_calls = {"n": 0}
+
+    def verify_fn():
+        round_no = verify_calls["n"]
+        verify_calls["n"] += 1
+        events.append(("verify", round_no))
+        if round_no == 0:      # 点击前基线：全部未完成，今日积分 0
+            return _official(tasks, [], today=0)
+        if verify_impl is None:
+            return _official(tasks, [t.name for t in tasks], today=10)
+        return verify_impl(round_no, events)
+
+    kwargs = {} if max_passes is None else {"max_passes": max_passes}
+    worker = aw.ActivityWorker(tasks, browser_options={"level": level},
+                               verify_fn=verify_fn, **kwargs)
 
     def fake_pause(s):
         events.append(("pause", s))
@@ -267,11 +303,11 @@ def _run_worker(monkeypatch, *, tasks, level=2, stop=False,
 def test_worker_waits_8_to_10_seconds_before_any_mouse_action(monkeypatch):
     waits, humans, passed, stats, _events = _run_worker(
         monkeypatch, tasks=[SimpleNamespace(name="每日活动")], level=3)
-    # 第一个等待是 8~10 秒静置；第二个是两遍之间的任务间隔（5~10 秒）。
+    # 第一个等待是 8~10 秒静置；第二个是点击后等官方记账的核验延时。
     assert len(waits) == 2, waits
     assert 8.0 <= waits[0] <= 10.0, waits
     assert waits[0] == stats["initial_wait"]
-    assert all(5.0 <= w <= 10.0 for w in waits[1:]), waits
+    assert av.VERIFY_WAIT_RANGE[0] <= waits[1] <= av.VERIFY_WAIT_RANGE[1]
     assert stats["level"] == 3
     assert humans == [3], "拟人强度来自设置里的 level"
     assert passed and all(hasattr(p, "human_click_box") for p in passed)
@@ -283,6 +319,7 @@ def test_no_pending_cards_skips_initial_wait(monkeypatch):
     assert "initial_wait" not in stats
     # 没有卡片时仍会尝试打开侧栏，但不会额外静置、也不预先导航
     assert stats["clicked"] == 0
+    assert stats["verify_rounds"] == 0
     assert not any(e[0] == "goto" for e in events)
     assert ("panel", False) in events
 
@@ -329,67 +366,136 @@ def test_bing_ready_skips_duplicate_navigation(monkeypatch):
     assert page.gotos == []
 
 
-# ---------------------------------------------------------------- 两遍顺序打开
+# ---------------------------------------------------------------- 核验驱动的补点
 
-_TASKS = [SimpleNamespace(name=x) for x in ("每日活动", "拼图", "更多活动")]
-
-
-def test_first_card_and_every_card_are_opened_again_in_original_order(monkeypatch):
-    """首张卡片常被「预热点击」吞掉：按原顺序完整一遍后再同样顺序补一遍。"""
-    _waits, _humans, _passed, stats, events = _run_worker(
-        monkeypatch, tasks=_TASKS)
-    order = [name for kind, name in events if kind == "click"]
-    assert order == ["每日活动", "拼图", "更多活动"] * 2, order
-    assert stats["passes"] == 2
-    assert stats["clicks"] == 6 and stats["clicked"] == 3 == stats["total"]
+def test_all_confirmed_after_first_round_skips_reclick(monkeypatch):
+    """一轮点击后核验全部确认：不补点，遍数为 1。"""
+    _waits, _, _, stats, events = _run_worker(monkeypatch, tasks=_TASKS)
+    assert [n for k, n in events if k == "click"] == ["每日活动", "拼图", "更多活动"]
+    assert stats["passes"] == 1 and stats["clicks"] == 3
+    assert stats["verified"] == 3 and stats["verify_rounds"] == 1
+    assert stats["reclicks"] == [] and stats["unverified"] == []
+    assert stats["points_delta"] == 10 and stats["points_delta_key"] == "today"
     assert stats["missing"] == [] and stats["unconfirmed"] == []
     assert stats["error"] == ""
 
 
-def test_second_pass_reopens_panel_and_keeps_gap_before_last_click(monkeypatch):
-    """第二遍开始前重新打开侧栏；最后一次点击之后不再空等。"""
-    waits, _, _, _stats, events = _run_worker(monkeypatch, tasks=_TASKS)
+def test_verify_delay_precedes_each_decision(monkeypatch):
+    """延时 → 核验 → 才决定补点，顺序不能颠倒。"""
+    _waits, _, _, _stats, events = _run_worker(monkeypatch, tasks=_TASKS)
+    baseline = next(i for i, e in enumerate(events) if e == ("verify", 0))
+    check = next(i for i, e in enumerate(events) if e == ("verify", 1))
+    first_click = next(i for i, e in enumerate(events) if e[0] == "click")
+    assert baseline < first_click < check
+    waits_before = [e for e in events[first_click:check] if e[0] == "pause"]
+    assert waits_before and av.VERIFY_WAIT_RANGE[0] <= waits_before[-1][1] \
+        <= av.VERIFY_WAIT_RANGE[1]
+
+
+def test_only_unconfirmed_cards_are_reclicked_in_original_order(monkeypatch):
+    """首轮核验只有第一张完成：补点名单严格是另外两张，保持原相对顺序。"""
+    def verify_impl(round_no, events):
+        done = ["每日活动"] if round_no == 1 else ["每日活动", "拼图", "更多活动"]
+        return _official(_TASKS, done, today=10 if round_no == 1 else 20)
+
+    _waits, _, _, stats, events = _run_worker(
+        monkeypatch, tasks=_TASKS, verify_impl=verify_impl)
+    order = [n for k, n in events if k == "click"]
+    assert order == ["每日活动", "拼图", "更多活动", "拼图", "更多活动"], order
+    assert stats["passes"] == 2 and stats["clicks"] == 5
+    assert stats["verified"] == 3 and stats["verify_rounds"] == 2
+    assert stats["reclicks"] == ["拼图", "更多活动"]
+    assert stats["unverified"] == []
+    # 补点遍开始前重新打开侧栏，不再沿用首轮静置好的搜索主页
     panels = [e for e in events if e[0] == "panel"]
-    assert len(panels) >= 2, "第二遍开头要重新打开侧栏"
-    assert panels[0][1] is True, "第一遍沿用已静置好的搜索主页"
-    assert panels[1][1] is not True, "第二遍重新导航后再打开侧栏"
-    # 1 次初始静置 + (6 次点击 - 1) 次任务间隔
-    assert len(waits) == 6, waits
-    assert events[-1] == ("click", "更多活动"), "最后一次点击后不再空等"
+    assert panels[0][1] is True and panels[1][1] is not True
 
 
-def test_second_pass_skips_card_that_became_completed(monkeypatch):
-    """第二遍找不到已完成的卡片时静默跳过，不误报「未找到」。"""
+def test_completed_but_no_points_gain_still_gets_reclick(monkeypatch):
+    """任务卡显示完成但积分一点没涨：视为未确认获得积分，仍需补点。"""
+    def verify_impl(round_no, events):
+        return _official(_TASKS, [t.name for t in _TASKS], today=0)
+
+    _waits, _, _, stats, events = _run_worker(
+        monkeypatch, tasks=_TASKS, verify_impl=verify_impl, max_passes=2)
+    assert [n for k, n in events if k == "click"] == \
+        ["每日活动", "拼图", "更多活动"] * 2
+    assert stats["reclicks"] == ["每日活动", "拼图", "更多活动"]
+    assert stats["points_delta"] == 0
+    assert stats["unverified"] == ["每日活动", "拼图", "更多活动"]
+
+
+def test_verify_unavailable_falls_back_to_conservative_reclicks(monkeypatch):
+    """核验读不到官方状态：宁可多点一次，不可把「读不到」当成已完成。"""
+    def verify_impl(round_no, events):
+        return av.OfficialState(None, False, "会话暂时不可用")
+
+    _waits, _, _, stats, events = _run_worker(
+        monkeypatch, tasks=_TASKS, verify_impl=verify_impl, max_passes=2)
+    assert len([1 for k, _ in events if k == "click"]) == 6
+    assert stats["passes"] == 2 and stats["verify_errors"]
+    assert stats["verified"] == 0 and stats["unverified"] == \
+        [t.name for t in _TASKS]
+
+
+def test_reclick_rounds_are_capped(monkeypatch):
+    """核验始终未确认时按遍数上限收手，剩余项交给结束后的统一同步。"""
+    def verify_impl(round_no, events):
+        return _official(_TASKS, [], today=0)
+
+    _waits, _, _, stats, events = _run_worker(
+        monkeypatch, tasks=_TASKS, verify_impl=verify_impl, max_passes=3)
+    assert len([1 for k, _ in events if k == "click"]) == 9
+    assert stats["passes"] == 3 and stats["verify_rounds"] == 2
+    assert stats["unverified"] == [t.name for t in _TASKS]
+
+
+def test_completed_card_is_silently_skipped_when_reclicked(monkeypatch):
+    """补点遍找不到已完成的卡片时静默跳过，不误报「未找到」。"""
+    def verify_impl(round_no, events):
+        return _official(_TASKS, ["每日活动"], today=10)
+
     def impl(task, events):
         nth = sum(1 for kind, name in events
                   if kind == "click" and name == task.name)
         return not (task.name == "拼图" and nth == 2)
 
-    _, _, _, stats, events = _run_worker(
-        monkeypatch, tasks=_TASKS, click_impl=impl)
-    # 事件记的是「按原顺序打开」的尝试，两遍仍是同一顺序；失败的那次
-    # 不计入实际点击次数，也不会被当成「未找到」误报。
+    _waits, _, _, stats, events = _run_worker(
+        monkeypatch, tasks=_TASKS, verify_impl=verify_impl,
+        click_impl=impl, max_passes=2)
     assert [n for k, n in events if k == "click"] == \
-        ["每日活动", "拼图", "更多活动"] * 2
+        ["每日活动", "拼图", "更多活动", "拼图", "更多活动"]
     assert stats["missing"] == [], "第一遍已点中的卡片不该算未找到"
-    assert stats["clicked"] == 3 and stats["clicks"] == 5
+    assert stats["clicked"] == 3 and stats["clicks"] == 4
 
 
-def test_stop_interrupts_second_pass(monkeypatch):
-    """两遍之间按下停止，第二遍不再继续点。"""
-    _, _, _, stats, events = _run_worker(
+def test_verify_wait_is_interruptible(monkeypatch):
+    """点击一轮后的核验延时也能被停止按钮打断，不再进入补点。"""
+    _waits, _, _, stats, events = _run_worker(
         monkeypatch, tasks=_TASKS, stop_after_pause=4)
-    order = [name for kind, name in events if kind == "click"]
-    assert len(order) < 6, order
-    assert stats["stopped"] is True
-    assert stats["clicks"] == len(order)
+    order = [n for k, n in events if k == "click"]
+    assert order == ["每日活动", "拼图", "更多活动"], order
+    assert stats["stopped"] is True and stats["verify_rounds"] == 0
+    assert stats["clicks"] == 3
 
 
-def test_two_pass_policy_is_documented_in_source():
-    src = (ROOT / "rewards_assistant" / "automation" / "activity_worker.py").read_text("utf-8")
-    assert "ACTIVITY_PASSES = 2" in src
-    assert 'f"再次打开第 {i} 项活动"' in src
-    assert "clicked_indexes" in src
+def test_verified_policy_is_documented_in_source():
+    worker = (ROOT / "rewards_assistant" / "automation" /
+              "activity_worker.py").read_text("utf-8")
+    verify = (ROOT / "rewards_assistant" / "automation" /
+              "activity_verify.py").read_text("utf-8")
+    assert "MAX_ACTIVITY_PASSES = 3" in verify
+    assert "VERIFY_WAIT_RANGE = (12.0, 20.0)" in verify
+    assert "INITIAL_WAIT_RANGE = (8.0, 10.0)" in worker
+    assert 'self.progress.emit("正在等待页面稳定")' in worker
+    assert "open_bing_home(page" in worker
+    assert "bing_ready=bool(self.tasks)" in worker
+    assert "human=human" in worker
+    assert "decide_reclicks(" in worker and "clicked_indexes" in worker
+    assert 'f"补点第 {i} 项活动"' in worker
+    click = (ROOT / "rewards_assistant" / "automation" /
+             "activity_click.py").read_text("utf-8")
+    assert "if not bing_ready:" in click
 
 
 def test_initial_wait_range_is_documented_in_source():
