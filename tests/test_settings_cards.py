@@ -50,8 +50,6 @@ def test_delete_account_button_only_on_current_environment_row(monkeypatch, tmp_
     monkeypatch.setenv("MS_REWARDS_HOME", str(tmp_path / "data"))
     monkeypatch.setenv("MS_REWARDS_INSTANCE", "default")
     from rewards_assistant.core import instances
-    from rewards_assistant.core.config import _preferred_default_for
-    _preferred_default_for.cache_clear()
     instances.ensure_current_meta()   # 全独立布局下 default 也要有 meta
     instances.create_instance("khtao", "zh")
 
@@ -81,15 +79,14 @@ def test_delete_account_button_only_on_current_environment_row(monkeypatch, tmp_
         assert not checks, "自动登录已移除，设置页不再有复选框"
         if any("当前" in x for x in labels):
             assert "删除账号" in texts, texts
-            assert "删除环境" in texts, "默认账号与其它账号一样可删"
+            assert "删除环境" in texts, "当前账号与其它账号一样可删"
         else:
             assert "删除账号" not in texts and "删除环境" not in texts, texts
         # 名称只显示可读名称，不带括号里的实例 id。
         for lab in labels:
             assert "(default)" not in lab and "  (" not in lab, labels
-        if any("默认环境" in x for x in labels):
-            assert any(x == "默认环境" for x in labels), labels
-    _preferred_default_for.cache_clear()
+        # 2.6 起不再有「设为默认」按钮 / 「默认」状态标签
+        assert "设为默认" not in texts and "默认" not in " ".join(labels), texts
 
 
 def test_settings_input_controls_share_the_body_font_size(monkeypatch, tmp_path):
@@ -217,9 +214,7 @@ def test_i18n_full_button_labels():
     assert vm.tr("en", "account_delete_short") == "Delete account"
     assert vm.tr("zh", "instance_delete") == "删除环境"
     assert vm.tr("zh", "instance_open") == "打开"
-    assert vm.tr("zh", "instance_set_default") == "设为默认"
     assert vm.tr("zh", "instance_current") == "当前"
-    assert vm.tr("en", "instance_set_default") == "Set default"
 
 
 def test_settings_body_font_is_the_appearance_card_size():

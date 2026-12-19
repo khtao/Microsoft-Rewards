@@ -183,8 +183,8 @@ def test_settings_page_has_six_cards_and_intensity_in_defaults_card():
                  'ds.add(Row('):
         assert kept in page, f"控件缺失：{kept}"
     assert 'Segmented(["低", "中", "高"]' in page
-    # 强度控件必须放在「拟人搜索默认设置」卡（ds）里，而不是 02 同步卡
-    ds = page.split("# 05 拟人搜索默认设置")[1]
+    # 强度控件必须放在「拟人搜索」卡（ds）里，而不是 02 同步卡
+    ds = page.split("# 05 拟人搜索")[1]
     assert "self.level_seg = Segmented(" in ds
     assert "self.defaults_grid = QGridLayout(" in ds
     widgets = WIDGETS.read_text(encoding="utf8")

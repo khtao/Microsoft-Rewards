@@ -7,13 +7,13 @@
 拉起哪些进程，随后退出。
 
 数据根目录（如 ``~/.local/share/msrewardsassistant``）下**直接**是若干账号
-目录，没有 ``instances/`` 中间层，也没有共享指针文件；「启动默认账号」标记
-写在各账号 ``instance.json`` 的 ``is_default`` 字段里。
+目录，没有 ``instances/`` 中间层，也没有共享指针文件。所有账号地位相同，
+没有「启动默认账号」偏好；2.6 起升级时会清掉旧版 ``is_default`` 标记。
 
 再点一次应用图标时：
 
 * 已有账号在运行 → 起同一个账号的进程，经单实例 IPC 把窗口唤到前台；
-* 没有任何账号在运行 → 起启动默认账号的进程。
+* 没有任何账号在运行 → 起一个账号的进程，显示账户选择页。
 
 主窗口首屏就是账户选择页（与主页、设置页同一个页面栈），不再有独立的
 登录页进程；账号存在即可进入。勾了 ``auto_login`` 的账号例外：下次启动
@@ -33,7 +33,8 @@ from pathlib import Path
 APP_NAME = "MSRewardsAssistant"
 DEFAULT_INSTANCE = "default"
 INSTANCE_META = "instance.json"
-DEFAULT_META_FLAG = "is_default"
+# 2.6 起不再有「设为默认」偏好；仅用于升级时清掉存量标记，不参与任何决策
+_LEGACY_DEFAULT_FLAG = "is_default"
 _SINGLE_KEY = "MSRewardsAssistant_SingleInstance_v1"
 
 # 旧版共享文件 / 容器，迁移时要单独处理，不能当成账号数据搬进 default/
@@ -76,16 +77,13 @@ def ipc_key(ident: str) -> str:
     return _SINGLE_KEY if ident == DEFAULT_INSTANCE else f"{_SINGLE_KEY}_{ident}"
 
 
-def _write_meta(home: Path, ident: str, label: str,
-                is_default: bool = False) -> None:
+def _write_meta(home: Path, ident: str, label: str) -> None:
     home.mkdir(parents=True, exist_ok=True)
     meta = {
         "id": ident,
         "label": label,
         "created": datetime.now().isoformat(timespec="seconds"),
     }
-    if is_default and ident != DEFAULT_INSTANCE:
-        meta[DEFAULT_META_FLAG] = True
     (home / INSTANCE_META).write_text(
         json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
@@ -98,6 +96,35 @@ def _read_meta(path: Path) -> dict:
         return {}
 
 
+def _drop_legacy_default_flags(root: Path) -> int:
+    """清掉存量账号 ``instance.json`` 里的旧「设为默认」标记。
+
+    2.6 起所有账号地位相同，不再读写 ``is_default``。启动器是纯标准库模块，
+    在这里顺手清理一次，旧标记不会随升级留在盘上；返回清理过的账号数。
+    """
+    cleaned = 0
+    try:
+        dirs = list(root.iterdir())
+    except OSError:
+        return 0
+    for d in dirs:
+        meta_path = d / INSTANCE_META
+        if not d.is_dir() or not meta_path.is_file():
+            continue
+        obj = _read_meta(meta_path)
+        if _LEGACY_DEFAULT_FLAG not in obj:
+            continue
+        obj.pop(_LEGACY_DEFAULT_FLAG, None)
+        try:
+            meta_path.write_text(
+                json.dumps(obj, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8")
+            cleaned += 1
+        except OSError:
+            pass
+    return cleaned
+
+
 def migrate_layout() -> str:
     """旧布局 → 根目录直接是账号目录；返回 already / migrated / none。
 
@@ -108,11 +135,12 @@ def migrate_layout() -> str:
     * 中间版本：`instances/<id>/`（含 default）+ 根目录 `default_instance.json`。
 
     搬迁全部是同分区 rename，凭证、积分历史、日志、profile 原样保留；
-    指针文件里的默认账号转成对应 `instance.json` 的 `is_default` 标记后删除。
+    旧版默认账号指针与 `instance.json` 里的 `is_default` 标记一律丢弃。
     """
     root = root_path()
     if not root.is_dir():
         return "none"                          # 全新安装：零副作用
+    cleaned = _drop_legacy_default_flags(root)
     default_home = root / DEFAULT_INSTANCE
     container = root / _LEGACY_CONTAINER
     pointer = root / _LEGACY_POINTER
@@ -148,23 +176,16 @@ def migrate_layout() -> str:
                     container.rmdir()
             except OSError:
                 pass
+        if cleaned:
+            return "migrated"
         return ("already" if (default_home / INSTANCE_META).is_file()
                 else "none")
 
-    preferred = DEFAULT_INSTANCE
-    if has_pointer:
-        obj = _read_meta(pointer)
-        candidate = str(obj.get("id") or "")
-        if candidate and (candidate == DEFAULT_INSTANCE
-                          or (container / candidate / INSTANCE_META).is_file()
-                          or (root / candidate / INSTANCE_META).is_file()):
-            preferred = candidate
-
-    moved = 0
+    moved = cleaned
 
     # ① 先把 instances/<id>/ 整体上移一层。**必须早于** default_home.mkdir()：
     # 旧布局里 instances/default/ 也要上移，若提前建好 root/default，
-    # 「目标已存在」会把它整个跳过，默认账号的积分库就丢了。
+    # 「目标已存在」会把它整个跳过，首个账号的积分库就丢了。
     if has_container:
         try:
             children = sorted(p for p in container.iterdir() if p.is_dir())
@@ -198,24 +219,16 @@ def migrate_layout() -> str:
         except OSError:
             pass
 
-    # ③ 补 meta + 把指针转成 is_default 标记
+    # ③ 补 meta + 丢弃旧版默认账号指针（不再转成任何标记）
     meta_path = default_home / INSTANCE_META
     meta = _read_meta(meta_path)
     if not meta.get("id"):
-        meta = {"id": DEFAULT_INSTANCE, "label": "默认环境",
+        meta = {"id": DEFAULT_INSTANCE, "label": "账号 1",
                 "created": datetime.now().isoformat(timespec="seconds")}
         meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n",
                              encoding="utf-8")
         moved += 1
     if has_pointer:
-        if preferred != DEFAULT_INSTANCE:
-            target_meta = root / preferred / INSTANCE_META
-            if target_meta.is_file():
-                obj = _read_meta(target_meta)
-                obj[DEFAULT_META_FLAG] = True
-                target_meta.write_text(
-                    json.dumps(obj, ensure_ascii=False, indent=2) + "\n",
-                    encoding="utf-8")
         try:
             pointer.unlink()
         except OSError:
@@ -235,12 +248,12 @@ def ensure_first() -> str | None:
     home = root / DEFAULT_INSTANCE
     if (home / INSTANCE_META).is_file():
         return None
-    _write_meta(home, DEFAULT_INSTANCE, "默认环境")
+    _write_meta(home, DEFAULT_INSTANCE, "账号 1")
     return DEFAULT_INSTANCE
 
 
 def read_accounts() -> list[dict]:
-    """扫描根目录下的账号目录；启动默认账号（is_default）排在最前。"""
+    """扫描根目录下的账号目录；所有账号地位相同，按创建顺序/id 排。"""
     root = root_path()
     out: list[dict] = []
     if not root.is_dir():
@@ -258,16 +271,13 @@ def read_accounts() -> list[dict]:
             "id": str(obj.get("id") or d.name),
             "label": str(obj.get("label") or d.name)[:24],
             "order": obj.get("order"),
-            "is_default": bool(obj.get(DEFAULT_META_FLAG, False)),
             "auto_login": bool(obj.get("auto_login", False)),
             "created": str(obj.get("created") or ""),
             "home": d,
         })
-    preferred = next((a["id"] for a in out if a["is_default"]), None)
-    if not preferred or not any(a["id"] == preferred for a in out):
-        preferred = DEFAULT_INSTANCE if any(a["id"] == DEFAULT_INSTANCE for a in out) \
-            else (out[0]["id"] if out else DEFAULT_INSTANCE)
-    out.sort(key=lambda a: (0 if a["id"] == preferred else 1,
+    # 首个账号（id 为 default）排在最前，其余按创建时间；仅用于展示顺序，
+    # 不代表任何特权，也不影响「已有账号在运行 → 唤醒那个账号」的决策。
+    out.sort(key=lambda a: (0 if a["id"] == DEFAULT_INSTANCE else 1,
                             a["created"], a["id"]))
     return out
 
@@ -313,8 +323,8 @@ def any_account_running(accounts: list[dict] | None = None) -> bool:
 def running_account_id(accounts: list[dict] | None = None) -> str | None:
     """返回最近启动且仍在运行的账号 id（没有则 None）。
 
-    所有账号地位相同：不再按「启动默认账号」的排序优先返回，否则再点应用
-    图标永远只会唤醒默认账号，用户刚进入的其它账号反而被晾在一边。
+    所有账号地位相同：按最近启动时间返回，而不是固定挑某个账号；否则再点
+    应用图标永远只会唤醒同一个账号，用户刚进入的其它账号反而被晾在一边。
     """
     accounts = accounts if accounts is not None else read_accounts()
     live = []
@@ -339,7 +349,7 @@ def plan(explicit: str | None = None, running: bool | None = None) -> dict:
     * 已有账号在运行 → 起同一个账号的进程，经 IPC 唤醒它的窗口；
     * 否则若有账号勾了 ``auto_login`` → 起这些账号，并带 ``--enter`` 让它们
       直接进自己的主页，不再把账户选择页又显示一遍；
-    * 否则 → 起启动默认账号的进程，显示账户选择页。
+    * 否则 → 起首个账号的进程，显示账户选择页（账号之间无默认/特权之分）。
 
     ``enter`` 只由「自动登录」触发；开机自启命令自己固定账号并带
     ``--enter``，不经过这里。
@@ -354,8 +364,6 @@ def plan(explicit: str | None = None, running: bool | None = None) -> dict:
     if running:
         target = running_account_id(accounts)
         if not target:
-            target = next((a["id"] for a in accounts if a["is_default"]), None)
-        if not target:
             target = accounts[0]["id"] if accounts else DEFAULT_INSTANCE
         return {"mode": "launcher", "spawn": [target], "enter": False}
 
@@ -363,9 +371,8 @@ def plan(explicit: str | None = None, running: bool | None = None) -> dict:
     if auto:
         return {"mode": "launcher", "spawn": auto, "enter": True}
 
-    target = next((a["id"] for a in accounts if a["is_default"]), None)
-    if not target:
-        target = accounts[0]["id"] if accounts else DEFAULT_INSTANCE
+    # 没有自动登录账号：起首个账号显示账户选择页，让用户自己挑。
+    target = accounts[0]["id"] if accounts else DEFAULT_INSTANCE
     return {"mode": "launcher", "spawn": [target], "enter": False}
 
 

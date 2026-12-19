@@ -821,6 +821,11 @@ class TimeChip(QFrame):
         x = QPushButton("×")
         x.setObjectName("chipX")
         x.setFixedSize(16, 16)
+        # 点 × 会立刻重建整排胶囊并销毁本按钮。若它持有焦点，Qt 会把焦点
+        # 转给 tab 链上下一个控件，QScrollArea 随之自动滚动到那个控件（正好
+        # 是下方「积分日历」区），表现为「删时间点却跳到日历页」。删除键
+        # 不需要键盘焦点，直接不参与焦点链即可从根上避免跳转。
+        x.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         x.clicked.connect(lambda: self.removed.emit(self._text))
         lay.addWidget(x)
 
@@ -1016,7 +1021,7 @@ class CalendarNav(QWidget):
 
 
 class CalendarGrid(QWidget):
-    """积分赚取日历：日=一排七个，周/月=一排一个；只显示有积分的时间。"""
+    """积分日历：日=一排七个，周/月=一排一个；只显示有积分的时间。"""
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)

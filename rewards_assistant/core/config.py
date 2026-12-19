@@ -8,9 +8,10 @@
 因此可以登录不同的 Microsoft 账号且互不干扰，也都能整体删除。
 
 一个进程只绑定一个账号（``--instance <id>`` / ``MS_REWARDS_INSTANCE``）。
-「启动默认账号」不是指针文件，而是写在对应账号 ``instance.json`` 里的
-``is_default`` 标记；账号全被删光时由 ``bootstrap.ensure_first()`` 补建
-``default``。旧布局迁移由 ``bootstrap.migrate_layout()`` 在导入数据层前完成。
+所有账号地位相同，没有「启动默认账号」这类偏好标记：``default`` 只是首个
+账号的 id，不带显式参数时回落到它。账号全被删光时由
+``bootstrap.ensure_first()`` 补建 ``default``。旧布局迁移由
+``bootstrap.migrate_layout()`` 在导入数据层前完成。
 """
 from __future__ import annotations
 
@@ -27,7 +28,7 @@ from rewards_assistant.core import state
 
 APP_NAME = "MSRewardsAssistant"
 APP_TITLE = "积分管理助手"
-APP_VERSION = "2.5"
+APP_VERSION = "2.6"
 
 # search_panel 允许持久化的键：4 个经典表单项 + 拟人强度档位的 5 项参数。
 # round_seconds / gap_seconds 是 [min, max] 区间，随 JSON 存为 list。
@@ -44,10 +45,7 @@ LOGIN_WINDOW_SECONDS = 300         # 「打开浏览器登录」窗口保持时�
 # ---------------------------------------------------------------- 实例标识
 
 ENV_INSTANCE = "MS_REWARDS_INSTANCE"
-DEFAULT_INSTANCE = "default"
-# 「启动默认账号」不再单独占一个根目录文件：标记写进各账号 instance.json
-# 的 is_default 字段，数据根目录下就只剩若干账号目录本身。
-DEFAULT_META_FLAG = "is_default"
+DEFAULT_INSTANCE = "default"     # 首个账号的 id；不是特权账号，也不是偏好标记
 _SINGLE_KEY = "MSRewardsAssistant_SingleInstance_v1"
 _WIN_APP_ID = "Independent.RewardsActivityCompanion"
 INSTANCE_META = "instance.json"
@@ -77,28 +75,6 @@ def account_dirs(base: Path) -> list[Path]:
         return []
 
 
-@lru_cache(maxsize=8)
-def _preferred_default_for(base: str) -> str:
-    """按数据根目录缓存；默认标记存在各账号 instance.json 的 is_default。"""
-    root = Path(base)
-    fallback = DEFAULT_INSTANCE
-    for d in account_dirs(root):
-        try:
-            meta = json.loads((d / INSTANCE_META).read_text(encoding="utf-8"))
-        except (OSError, ValueError, TypeError):
-            continue
-        if isinstance(meta, dict) and meta.get(DEFAULT_META_FLAG):
-            return normalize_instance_id(d.name)
-        if d.name == DEFAULT_INSTANCE:
-            fallback = DEFAULT_INSTANCE
-    return fallback
-
-
-def preferred_default_id() -> str:
-    """不带 ``--instance`` 时登录页默认选中的账号；无标记回落 default。"""
-    return _preferred_default_for(str(base_data_dir()))
-
-
 def atomic_write_json(path: Path, meta: dict) -> None:
     """原子写 JSON 元数据：config 与 instances 共用，避免两份重复实现。"""
     path = Path(path)
@@ -109,48 +85,16 @@ def atomic_write_json(path: Path, meta: dict) -> None:
     os.replace(str(tmp), str(path))
 
 
-def set_preferred_default(ident) -> str:
-    """把某个账号设为启动默认；标记只写它自己的 instance.json。"""
-    name = normalize_instance_id(ident)
-    root = base_data_dir()
-    target = root / name
-    if not (target / INSTANCE_META).is_file():
-        raise ValueError("该账号不存在，无法设为默认")
-    for d in account_dirs(root):
-        try:
-            meta = json.loads((d / INSTANCE_META).read_text(encoding="utf-8"))
-        except (OSError, ValueError, TypeError):
-            continue
-        if not isinstance(meta, dict):
-            continue
-        wanted = d.name == name
-        if wanted and meta.get(DEFAULT_META_FLAG):
-            continue
-        if not wanted and not meta.get(DEFAULT_META_FLAG):
-            continue
-        if wanted:
-            meta[DEFAULT_META_FLAG] = True
-        else:
-            meta.pop(DEFAULT_META_FLAG, None)
-        atomic_write_json(d / INSTANCE_META, meta)
-    _preferred_default_for.cache_clear()
-    return name
-
-
-def is_preferred_default(ident: str) -> bool:
-    return normalize_instance_id(ident) == preferred_default_id()
-
-
 def instance_id() -> str:
     """当前进程的实例 id（进程启动后不再变化）。
 
-    显式 ``--instance`` / ``MS_REWARDS_INSTANCE`` 优先级最高；否则读启动
-    默认环境指针。多开进程一律带显式参数，不会被指针改写。
+    显式 ``--instance`` / ``MS_REWARDS_INSTANCE`` 优先级最高；缺省回落到
+    首个账号的 id ``default``。所有账号地位相同，没有「默认账号」偏好。
     """
     explicit = os.environ.get(ENV_INSTANCE)
     if explicit:
         return normalize_instance_id(explicit)
-    return preferred_default_id()
+    return DEFAULT_INSTANCE
 
 
 def set_instance_id(raw) -> str:
@@ -249,7 +193,7 @@ def instance_label(ident: Optional[str] = None) -> str:
             return label[:24]
     except (OSError, ValueError, TypeError):
         pass
-    return "默认环境" if name == DEFAULT_INSTANCE else name
+    return "账号 1" if name == DEFAULT_INSTANCE else name
 
 
 def window_title() -> str:

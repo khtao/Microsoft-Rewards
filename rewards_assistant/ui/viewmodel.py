@@ -231,7 +231,7 @@ I18N: Dict[str, Dict[str, str]] = {
         "schedule": "定时运行", "schedule_hint":
             "输入四位数字，如 1530",
         "schedule_on": "定时运行", "search_cap": "搜索次数上限",
-        "default_summary": "拟人搜索默认设置",
+        "default_summary": "拟人搜索",
         "default_summary_hint": "强度可切换，其余按推荐值",
         "account_title": "本机账号",
         "account_hint": "各账号会话独立保存，删除后需重新登录",
@@ -239,7 +239,7 @@ I18N: Dict[str, Dict[str, str]] = {
         "account_delete": "删除本机保存的账号",
         "account_delete_short": "删除账号",
         "account_deleted": "已清除本机保存的账号会话",
-        "start_times": "启动时间", "calendar": "积分赚取日历",
+        "start_times": "启动时间", "calendar": "积分日历",
         "logs": "记录运行日志", "desktop": "桌面版", "autostart": "开机自动启动",
         "auto_login": "自动登录",
         "reset": "恢复默认", "signed_in": "已登录", "signed_out": "未登录",
@@ -259,11 +259,9 @@ I18N: Dict[str, Dict[str, str]] = {
         "status.stopping": "正在停止", "status.completing": "正在完成",
         "instance_title": "运行环境", "instance_hint":
             "各账号独立保存会话、积分与设置",
-        "instance_default": "默认环境", "instance_current": "当前",
-        "instance_preferred": "默认", "instance_open": "打开",
-        "instance_set_default": "设为默认", "instance_delete": "删除环境",
+        "instance_current": "当前",
+        "instance_open": "打开", "instance_delete": "删除环境",
         "account_settings": "账号设置",
-        "instance_set_default_done": "已设为默认账号，下次启动时生效",
         "instance_delete_title": "删除当前账号",
         "instance_delete_q1": "第一步确认：将删除当前账号独立保存的会话、积分记录、"
                               "设置与日志。此操作不可恢复，其它账号不受影响。",
@@ -298,7 +296,7 @@ I18N: Dict[str, Dict[str, str]] = {
         "auto_sync": "Auto sync", "off": "Off", "on": "On",
         "schedule": "Timed runs", "schedule_hint":
             "Type 4 digits, e.g. 1530",
-        "default_summary": "Human-like search defaults",
+        "default_summary": "Human-like search",
         "default_summary_hint": "Adjust intensity; other values are fixed",
         "account_title": "Local account",
         "account_hint": "Each account keeps its own session; sign in again after deleting",
@@ -327,11 +325,9 @@ I18N: Dict[str, Dict[str, str]] = {
         "status.stopping": "Stopping", "status.completing": "Completing tasks",
         "instance_title": "Accounts", "instance_hint":
             "Each account keeps its own session, points and settings",
-        "instance_default": "Default", "instance_current": "Current",
-        "instance_preferred": "Default", "instance_open": "Open",
-        "instance_set_default": "Set default", "instance_delete": "Delete env",
+        "instance_current": "Current",
+        "instance_open": "Open", "instance_delete": "Delete env",
         "account_settings": "Account settings",
-        "instance_set_default_done": "Set as default; takes effect on next launch",
         "instance_delete_title": "Delete current environment",
         "instance_delete_q1": "Step 1: this removes the current environment's account, points history, settings and logs. This cannot be undone; other environments are untouched.",
         "instance_delete_q2": "Final confirmation: the current window's data is cleared immediately and the window will close. Back up anything you need first.",
@@ -756,7 +752,7 @@ SWITCH_KEYS: Sequence[str] = (
 VISIBLE_SETTING_KEYS: Sequence[str] = (
     # 01 外观
     "ui_language", "ui_theme",
-    # 02 同步与桌面（拟人强度控件放在底部的「拟人搜索默认设置」区）
+    # 02 同步与桌面（拟人强度控件放在底部的「拟人搜索」区）
     "ui_search_level", "ui_sync_mode", "ui_remind_mode",
     "ui_tray_mode", "ui_messages_mode", "ui_launch_at_login",
     # 03 定时运行

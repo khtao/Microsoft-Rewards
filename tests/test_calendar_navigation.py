@@ -67,7 +67,6 @@ def _window_with_history(monkeypatch, tmp_path):
     from rewards_assistant.ui import main_window as mw
 
     config.clear_path_cache()
-    config._preferred_default_for.cache_clear()
     store = Store()
     conn = sqlite3.connect(db_path())
     for r in ROWS:

@@ -31,10 +31,8 @@ def _isolated_home(tmp_path, monkeypatch):
     monkeypatch.setenv("MS_REWARDS_HOME", str(tmp_path / "data"))
     monkeypatch.setenv(config.ENV_INSTANCE, "default")
     config.clear_path_cache()
-    config._preferred_default_for.cache_clear()
     yield
     config.clear_path_cache()
-    config._preferred_default_for.cache_clear()
 
 
 def _src(rel: str) -> str:
@@ -98,16 +96,14 @@ def test_clicking_account_card_text_and_inline_buttons(qapp):
     assert got == [ident] * 3, "点卡片内的操作键不该误触发选中"
 
 
-def test_account_page_defaults_to_current_account_not_preferred(qapp):
+def test_account_page_defaults_to_current_account(qapp):
+    """2.6 起所有账号地位相同：账户页只预选中本窗口绑定的账号。"""
     from rewards_assistant.ui.account_page import AccountPage
 
     instances.ensure_current_meta()
     other = instances.create_instance("工作账号", "zh")
-    instances.set_default_instance(str(other["id"]))
     page = AccountPage()
     page.refresh()
-    # 本窗口绑定的是 default；启动默认标记只是「下次点图标」的偏好，
-    # 不该在账户选择页里把别的账号预选中。
     assert page._selected == config.instance_id() == "default"
     assert str(other["id"]) in [str(e["id"]) for e in instances.list_instances()]
 

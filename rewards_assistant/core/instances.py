@@ -2,9 +2,9 @@
 """账号（环境）管理：列出、创建、删除、重命名、排序、启动独立进程。
 
 所有账号**地位完全相同**：数据根目录下直接是若干账号目录（``<id>/``），
-包括 ``default``；没有 ``instances/`` 中间层，也没有共享指针文件——启动
-默认账号的标记写在各账号自己的 ``instance.json`` 里。因此默认账号也能
-整体删除，删除不会影响其它账号。
+包括 ``default``；没有 ``instances/`` 中间层，也没有共享指针文件，更没有
+「设为默认」这类偏好标记。``default`` 只是首个账号的 id，同样能整体删除，
+删除不会影响其它账号。
 
 一个进程只绑定一个账号（``config.instance_id()``）。每个账号有独立的：
 
@@ -36,8 +36,7 @@ from rewards_assistant.core import autostart
 from rewards_assistant.core.config import (
     DEFAULT_INSTANCE, INSTANCE_META, autostart_name, instance_home,
     instance_id, instance_label, instance_meta_path, instances_root,
-    atomic_write_json, normalize_instance_id, preferred_default_id,
-    set_preferred_default,
+    atomic_write_json, normalize_instance_id,
     single_instance_key, window_title,
 )
 
@@ -79,7 +78,6 @@ def _entry(ident: str) -> Dict[str, object]:
     meta = _read_meta(ident)
     label = (str(meta.get("label") or "").strip()[:24]
              or instance_label(ident))
-    preferred = preferred_default_id() == ident
     current = ident == instance_id()
     order = meta.get("order")
     icon, color = account_appearance(ident)
@@ -91,15 +89,14 @@ def _entry(ident: str) -> Dict[str, object]:
         "order": order if isinstance(order, int) else None,
         "icon": icon,
         "color": color,
-        # 兼容字段：所有账号都是「内置」的，不再有不可删的根目录特权
+        # 兼容字段：所有账号都是「内置」的，不再有不可删的根目录特权；
+        # is_default / is_builtin_default 仅表示 id 恰好是首个账号的 "default"
         "is_default": ident == DEFAULT_INSTANCE,
         "is_builtin_default": ident == DEFAULT_INSTANCE,
-        "is_preferred_default": preferred,
         "auto_login": bool(meta.get("auto_login", False)),
         "current": current,
         # 任何当前窗口正在使用的账号都能删，包括 default
         "can_delete": bool(current),
-        "can_set_default": bool(not preferred),
         "title": window_title() if current else label,
         "ipc_key": single_instance_key(ident),
         "autostart_name": autostart_name() if current else
@@ -124,15 +121,14 @@ def list_instances() -> List[Dict[str, object]]:
         if not (d / INSTANCE_META).is_file():
             continue                      # 不是由本应用创建的账号
         out.append(_entry(ident))
-    # 用户调整过顺序 → 所有账号都有 order，完全按它排；否则保持历史行为：
-    # 启动默认账号优先，其余按创建时间。混合状态不会出现（排序动作会给
-    # 每个账号都写齐 order）。
+    # 用户调整过顺序 → 所有账号都有 order，完全按它排；否则首个账号
+    # （id=default）排最前、其余按创建时间。这只是展示顺序，不代表特权，
+    # 也不影响启动决策。混合状态不会出现（排序动作会写齐 order）。
     if out and all(isinstance(e["order"], int) for e in out):
         out.sort(key=lambda e: int(e["order"]))
     else:
-        out.sort(key=lambda e: (
-            0 if e["is_preferred_default"] else 1,
-            str(e["created"]), str(e["id"])))
+        out.sort(key=lambda e: (0 if e["id"] == DEFAULT_INSTANCE else 1,
+                                str(e["created"]), str(e["id"])))
     return out
 
 
@@ -296,8 +292,6 @@ def move_account_to(ident: str, index: int) -> bool:
         meta.setdefault("created", datetime.now().isoformat(timespec="seconds"))
         meta["order"] = n
         _write_meta(x, meta)
-    from rewards_assistant.core import config
-    config._preferred_default_for.cache_clear()
     return True
 
 
@@ -410,17 +404,11 @@ def launch_instance(ident: str, minimized: bool = False,
         return False
 
 
-def set_default_instance(ident: str) -> Dict[str, object]:
-    """把某个账号设为启动默认；标记只写各账号自己的 instance.json。"""
-    name = set_preferred_default(ident)
-    return _entry(name)
-
-
 def delete_instance(ident: str) -> Dict[str, object]:
-    """删除账号的整个数据目录；默认账号、当前账号同样可删。
+    """删除账号的整个数据目录；所有账号、包括当前账号同样可删。
 
     只删 ``<数据根>/<id>/``，绝不碰其它账号。删除当前账号时顺手关掉它
-    的开机自启项；若带 ``is_default`` 标记，删后把标记转给剩余第一个。
+    的开机自启项；没有需要转移的「默认」标记。
     """
     name = normalize_instance_id(ident)
     home = instances_root() / name          # 不 mkdir：目录不存在就直接报错
@@ -439,14 +427,5 @@ def delete_instance(ident: str) -> Dict[str, object]:
         except Exception:
             pass                              # 自启动项清理失败不阻断删除
     shutil.rmtree(home)
-    if preferred_default_id() == name:
-        # 默认标记本来就在被删账号自己的 instance.json 里，随目录一起消失；
-        # 重新给剩余账号里的第一个打标记即可，无需任何根目录共享文件。
-        from rewards_assistant.core import config
-        config._preferred_default_for.cache_clear()
-        remaining = [str(e["id"]) for e in list_instances()
-                     if str(e["id"]) != name]
-        if remaining:
-            set_preferred_default(remaining[0])
     return {"id": name, "home": home, "deleted": True,
             "is_current": is_current}

@@ -215,8 +215,6 @@ class AccountCard(QFrame):
         col = QVBoxLayout()
         col.setSpacing(3)
         label = str(entry["label"])
-        if entry.get("is_preferred_default") and "默认" not in label:
-            label += "  · 默认"
         name = QLabel(label)
         name.setObjectName("acctName")
         f = QFont(name.font())
@@ -516,13 +514,9 @@ class AccountPage(QWidget):
         entries = instances.account_summaries()
         ids = [str(e["id"]) for e in entries]
         if self._selected not in ids:
-            # 本窗口绑定的账号优先；启动默认账号只是「下次点图标」的偏好，
-            # 不该在账户选择页里享有默认选中的特权。
+            # 本窗口绑定的账号优先；所有账号地位相同，没有「默认账号」特权。
             cur = instance_id()
-            self._selected = (cur if cur in ids else
-                              next((str(e["id"]) for e in entries
-                                    if e.get("is_preferred_default")),
-                                   ids[0] if ids else None))
+            self._selected = cur if cur in ids else (ids[0] if ids else None)
         for e in entries:
             card = AccountCard(e, self._pal)
             card.clicked.connect(self._select)

@@ -7,7 +7,7 @@
 
 **账号与启动器**：数据根目录下**直接**是若干账号目录（``<id>/``），没有
 ``instances/`` 中间层。不带 ``--instance`` 时进入 ``bootstrap`` 启动器：已有
-账号在运行就经单实例 IPC 唤醒它的窗口，否则启动默认账号；启动器不导入数据
+账号在运行就经单实例 IPC 唤醒它的窗口，否则起首个账号显示账户选择页；启动器不导入数据
 层、不构造窗口，随后退出。
 
 主窗口首屏是**账户选择页**（与主页、设置页同一个页面栈），账号存在即可
@@ -125,8 +125,8 @@ def main(argv=None) -> int:
     bootstrap.migrate_layout()
 
     # 无论是否显式传 --instance，都在导入数据层之前把账号 id 固定进环境
-    # 变量：进程运行期间在设置页把别的账号设为默认，只会影响下一次启动，
-    # 不会让当前进程的数据目录 / 凭证 / IPC key 突然漂移。
+    # 变量：进程运行期间账号 id 不再变化，不会让当前进程的数据目录 /
+    # 凭证 / IPC key 突然漂移。
     from rewards_assistant.core.config import instance_home, set_instance_id
     set_instance_id(instance)
 

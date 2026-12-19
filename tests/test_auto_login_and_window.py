@@ -24,10 +24,8 @@ def _isolated(tmp_path, monkeypatch):
     monkeypatch.setenv("MS_REWARDS_HOME", str(tmp_path / "data"))
     monkeypatch.setenv(config.ENV_INSTANCE, "default")
     config.clear_path_cache()
-    config._preferred_default_for.cache_clear()
     instances.ensure_current_meta()
     yield
-    config._preferred_default_for.cache_clear()
 
 
 def _src(rel: str) -> str:

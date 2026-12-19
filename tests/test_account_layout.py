@@ -29,9 +29,7 @@ def _isolated_home(tmp_path, monkeypatch):
     monkeypatch.setenv(config.ENV_INSTANCE, "default")
     monkeypatch.delenv("MS_REWARDS_LOGIN_GATE", raising=False)
     config.clear_path_cache()
-    config._preferred_default_for.cache_clear()
     yield
-    config._preferred_default_for.cache_clear()
 
 
 def _src(rel: str) -> str:
@@ -60,7 +58,7 @@ def test_account_names_are_independent_metadata():
     assert a["id"] != b["id"]
     assert config.instance_label(a["id"]) == "小毛桃"
     assert config.instance_label(b["id"]) == "work"
-    assert config.instance_label("default") == "默认环境"
+    assert config.instance_label("default") == "账号 1"
     assert b["id"] == "work" and config.instance_home("work").is_dir()
     assert a["id"] == "acct-2"
 
@@ -119,10 +117,11 @@ def test_migrate_old_layout_lifts_instances_one_level(tmp_path):
     assert not (root / "instances").exists()
     assert not (root / "default_instance.json").exists()
     meta = json.loads((root / "acct-2" / "instance.json").read_text("utf-8"))
-    # 旧版勾过自动登录的账号，升级后标记要原样保留、直接生效
-    assert meta["is_default"] is True and meta["auto_login"] is True
-    assert bootstrap.read_accounts()[0]["id"] == "acct-2"
-    assert bootstrap.read_accounts()[0]["auto_login"] is True
+    # 旧版勾过自动登录的账号，升级后标记原样保留；「设为默认」偏好一律清掉
+    assert meta["auto_login"] is True
+    assert "is_default" not in meta
+    assert bootstrap.read_accounts()[0]["id"] == "default"
+    assert bootstrap.read_accounts()[1]["auto_login"] is True
 
 
 def test_migrate_layout_is_noop_on_fresh_or_empty_root(tmp_path):
@@ -341,13 +340,17 @@ def test_delete_non_current_account_from_page():
     assert [e["id"] for e in instances.list_instances()] == ["default"]
 
 
-def test_delete_current_account_still_clears_and_transfers_default():
+def test_delete_current_account_leaves_other_accounts_untouched():
+    """2.6 起没有「默认」偏好：删首个账号不需要把标记转给谁。"""
     instances.ensure_current_meta()
     made = instances.create_instance("临时", "zh")
-    config.set_preferred_default("default")
     result = instances.delete_instance("default")
     assert result["deleted"] and result["is_current"] is True
-    assert config.preferred_default_id() == made["id"]
+    assert [e["id"] for e in instances.list_instances()] == [str(made["id"])]
+    for e in instances.list_instances():
+        meta = json.loads((config.instance_home(str(e["id"])) /
+                           config.INSTANCE_META).read_text("utf-8"))
+        assert "is_default" not in meta
 
 
 # ---------------------------------------------------------------- 交付链

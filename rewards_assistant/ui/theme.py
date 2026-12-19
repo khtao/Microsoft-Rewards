@@ -294,7 +294,7 @@ QPushButton#seg {{
     border: none; background: transparent; color: {c['text_sub']};
     border-radius: 8px; padding: 6px 10px; font-size: 13px;
 }}
-/* 环境行按钮：紧凑内边距，保证「删除账号 / 设为默认」四字文案完整显示。 */
+/* 环境行按钮：紧凑内边距，保证「删除账号」等四字文案完整显示。 */
 QPushButton#envBtn {{ padding: 5px 8px; font-size: 13px; }}
 /* 积分日历月份导航：两端按钮到边界即禁用，浅色/深色都随主题取色 */
 QPushButton#calNavBtn {{

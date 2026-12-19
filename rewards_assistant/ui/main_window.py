@@ -239,7 +239,7 @@ class HomePage(QWidget):
         top = QHBoxLayout()
         top.setSpacing(6)
         top.setAlignment(Qt.AlignmentFlag.AlignVCenter)
-        # 左上角显示**当前账号**的头像与昵称：每个账号（包括默认账号）都
+        # 左上角显示**当前账号**的头像与昵称：每个账号都
         # 用自己的身份露面，不再统一挂应用品牌图标和固定标题。
         self.logo = QLabel()
         self.logo.setObjectName("brandIcon")
@@ -563,6 +563,7 @@ class SettingsPage(QWidget):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._scroll = scroll          # 卡内控件重建后用它恢复滚动位置
         content = QWidget()
         lay = QVBoxLayout(content)
         lay.setContentsMargins(14, 10, 14, 22)
@@ -597,7 +598,7 @@ class SettingsPage(QWidget):
 
         # 02 同步与桌面：自动刷新 / 任务提醒仍是统一管理组；
         #    托盘运行与消息通知各自独立，默认都打开。
-        #    拟人强度移到下方「拟人搜索默认设置」区，与其余拟人参数放在一起。
+        #    拟人强度移到下方「拟人搜索」区，与其余拟人参数放在一起。
         c2 = Card(number="02", title=tr(lang, "sync_desktop"),
                   color=theme.current()["primary"])
         self.sync_seg = Segmented([tr(lang, "sync_off"), "15", "30", "60"],
@@ -670,7 +671,7 @@ class SettingsPage(QWidget):
         c4.add(self.calendar)
         lay.addWidget(c4)
 
-        # 05 拟人搜索默认设置：与 01~04 同为 Card，正文只用 13px 常规字，
+        # 05 拟人搜索：与 01~04 同为 Card，正文只用 13px 常规字，
         # 不再叠长说明小字；悬浮提示全部用常驻状态行表达。
         ds = Card(number="05", title=tr(lang, "default_summary"),
                   color=theme.current()["purple"])
@@ -764,7 +765,13 @@ class SettingsPage(QWidget):
         self.cal_seg.changed.connect(lambda t: b("ui_calendar_view", t))
 
     def sync_from_settings(self) -> None:
-        """落盘后回填 10 个控件，全程阻断信号避免回环。"""
+        """落盘后回填 10 个控件，全程阻断信号避免回环。
+
+        末尾还会重建时间胶囊、默认摘要与账号列表，统一锚住滚动位置，
+        不让任何一次卡内重建把视野带走。
+        """
+        bar = self._scroll.verticalScrollBar()
+        pos = bar.value()
         v = self.app.prefs
         widgets = [self.lang_seg, self.theme_seg, self.level_seg,
                    self.sync_seg, self.remind_sw, self.tray_sw,
@@ -790,12 +797,14 @@ class SettingsPage(QWidget):
         self.refresh_times()
         self.refresh_defaults_summary()
         self.refresh_instances()
+        QTimer.singleShot(0, lambda: self._restore_scroll(bar, pos))
 
     def refresh_instances(self) -> None:
-        """列出所有独立账号：名称旁放删除键，右侧放打开 / 设为默认。
+        """列出所有独立账号：名称旁放删除键，右侧放打开。
 
-        每个账号都独占 ``<数据根>/<id>/``，包括默认账号；因此**当前窗口
-        正在使用的账号一律可删**，不再有「内置根目录不可删」的特权。
+        每个账号都独占 ``<数据根>/<id>/``，地位完全相同；因此**当前窗口
+        正在使用的账号一律可删**，不再有「内置根目录不可删」的特权，
+        也不再有「设为默认」这类偏好设定。
         """
         _clear_layout(self.env_rows)
         lang = self.app.lang
@@ -808,12 +817,10 @@ class SettingsPage(QWidget):
             # 不再对 default 做「内置 / 不可删」的特判。
             name = str(entry["label"])
             marks = []
-            if entry["is_preferred_default"]:
-                marks.append(tr(lang, "instance_preferred"))
             if entry["current"]:
                 marks.append(tr(lang, "instance_current"))
-            # 名称只显示可读名称，不附带括号里的实例 id；「当前 / 默认」
-            # 用独立短标签，状态标记不会被 elide 吃掉。
+            # 名称只显示可读名称，不附带括号里的实例 id；「当前」用独立
+            # 短标签，状态标记不会被 elide 吃掉。
             label = QLabel()
             label.setObjectName("body")
             label.setWordWrap(False)
@@ -844,12 +851,6 @@ class SettingsPage(QWidget):
             if not entry["current"]:
                 add_btn(tr(lang, "instance_open"), 52,
                         lambda _c=False, i=ident: self.app.open_instance(i))
-                # 「把其它环境设为默认」正好由非当前行完成；当前行不再叠
-                # 第三个按钮，避免 392px 窄窗口把名称挤没。
-                if entry["can_set_default"]:
-                    add_btn(tr(lang, "instance_set_default"), 70,
-                            lambda _c=False, i=ident:
-                            self.app.set_default_instance(i))
             outer.addLayout(row)
             self.env_rows.addLayout(outer)
 
@@ -902,6 +903,11 @@ class SettingsPage(QWidget):
                 self.time_input.blockSignals(False)
 
     def refresh_times(self) -> None:
+        # 删一个时间点会重建整排胶囊：内容高度变化、旧控件脱离父级，滚动区
+        # 可能顺势把视野挪到下方的「积分日历」卡片。锚住删除前的位置，等
+        # 布局重算完再恢复，用户仍停在 03 定时运行这张卡上。
+        bar = self._scroll.verticalScrollBar()
+        pos = bar.value()
         times = list(self.app.prefs.get("ui_schedule_times", []))
         _clear_layout(self.times_grid)
         for i, text in enumerate(times):
@@ -911,6 +917,15 @@ class SettingsPage(QWidget):
         full = len(times) >= vm.SCHEDULE_MAX
         self.schedule_add_btn.setEnabled(not full)
         self.time_input.setEnabled(not full)
+        QTimer.singleShot(0, lambda: self._restore_scroll(bar, pos))
+
+    @staticmethod
+    def _restore_scroll(bar, pos: int) -> None:
+        """旧滚动条若随页面重建一起销毁，静默跳过，不抛 RuntimeError。"""
+        try:
+            bar.setValue(pos)
+        except RuntimeError:
+            pass
 
     def set_calendar(self, cells, title, summary, empty_text="") -> None:
         self.calendar.set_cells(cells, title, summary, empty_text)
@@ -1120,8 +1135,8 @@ class ModernMainWindow(QWidget):
         """进入选定账号；账号存在即可进入，没有登录门。
 
         本进程绑定的账号直接切主页；其它账号一律另起独立进程，并让新进程
-        直接进主页。绝不把当前窗口切到本进程账号的主页——那正是「选了非
-        默认账号却只打开默认账号」的根因。
+        直接进主页。绝不把当前窗口切到本进程账号的主页——那正是「选了别的
+        账号却只打开首个账号」的根因。
         """
         if ident == instance_id():
             self.show_home()
@@ -1136,8 +1151,8 @@ class ModernMainWindow(QWidget):
         self.account_page.set_status(detail)
         self.log(detail)
         # 当前窗口只是「选择账号」的宿主：用户已经选定别的账号，本进程
-        # 退出，让选中的账号成为唯一运行窗口。默认账号与其它账号地位
-        # 完全相同，不会凭空多留一个窗口或托盘图标。
+        # 退出，让选中的账号成为唯一运行窗口。所有账号地位完全相同，
+        # 不会凭空多留一个窗口或托盘图标。
         if self.controller is not None:
             QTimer.singleShot(0, self.controller.quit)
 
@@ -1564,22 +1579,6 @@ class ModernMainWindow(QWidget):
         """打开已存在的环境；同环境已运行时由它自己的单实例 IPC 唤醒并切主页。"""
         ok = instances.launch_instance(ident, enter=True)
         detail = f"已打开环境 {ident}" if ok else f"打开环境 {ident} 失败"
-        self.home.set_detail(detail)
-        self.log(detail)
-
-    def set_default_instance(self, ident: str) -> None:
-        """把某个账号设为启动默认；标记只写各账号自己的 instance.json。"""
-        try:
-            entry = instances.set_default_instance(ident)
-        except (ValueError, OSError) as exc:
-            self.home.set_detail(str(exc))
-            self.log(f"设为默认环境失败：{exc}")
-            return
-        detail = (f"已设为默认环境：{entry['label']}（{entry['id']}）· "
-                  + tr(self.lang, "instance_set_default_done"))
-        page = getattr(self, "settings_page", None)
-        if page is not None:
-            page.refresh_instances()
         self.home.set_detail(detail)
         self.log(detail)
 
