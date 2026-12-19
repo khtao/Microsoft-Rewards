@@ -194,9 +194,16 @@ jobs:
           if ($files.Count -ne 1) { throw "expected one versioned setup exe, found $($files.Count)" }
           $f = $files[0]
           if ($f.Length -lt 100000) { throw "installer too small: $($f.Length) bytes" }
-          if ($f.BaseName -notmatch '_([0-9]+\.[0-9]+)_(x64|arm64|x86)_Setup$') {
+          # 版本段允许多段（2.6 / 2.6.5 / 2.6.5.1），别再锁死两段式。
+          if ($f.BaseName -match '_([0-9]+(\.[0-9]+)+)_(x64|arm64|x86)_Setup$') {
+            $version, $arch = $Matches[1], $Matches[3]
+          } else {
             throw "release name must carry version + CPU arch: $($f.Name)" }
-          Write-Host "$($f.Name): $($f.Length) bytes"
+          # 文件名版本必须等于 config.APP_VERSION 这个唯一真源，防止升版后漂移。
+          $expected = python -c "from rewards_assistant.core.config import APP_VERSION; print(APP_VERSION)"
+          if ($version -ne $expected) {
+            throw "release version $version != APP_VERSION $expected" }
+          Write-Host "$($f.Name): $($f.Length) bytes (version $version, arch $arch)"
           Write-Host "ProductVersion: $($f.VersionInfo.ProductVersion)"
           $internal = 'dist\MSRewardsAssistant\_internal'
           $libs = @(Get-ChildItem $internal -Filter 'shiboken6*.dll' -File -ErrorAction SilentlyContinue)

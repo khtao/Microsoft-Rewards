@@ -116,9 +116,28 @@ def test_ci_workflow_uploads_all_artifacts():
 
 def test_ci_verifies_release_name_carries_version_and_arch():
     """Release 文件名必须带版本与处理器架构，名字不对就别发版。"""
+    import re
+
+    from rewards_assistant.core.config import APP_VERSION
+
     yml = WORKFLOW.read_text(encoding="utf-8")
     assert "MSRewardsAssistant_*_Setup.exe" in yml
     assert "release name must carry version + CPU arch" in yml
-    assert "_([0-9]+\\.[0-9]+)_(x64|arm64|x86)_Setup$" in yml
+    pattern = r"_([0-9]+(\.[0-9]+)+)_(x64|arm64|x86)_Setup$"
+    assert pattern in yml
     assert "deb is missing X-Processor-Requirement" in yml
     assert "DMG name must carry version + CPU arch" in yml
+    # 版本段与 config.APP_VERSION 联动，避免升到三段版本号后 CI 再次误判
+    assert "$expected = python -c" in yml and "APP_VERSION" in yml
+    assert "$version -ne $expected" in yml
+
+    rx = re.compile(pattern)
+    for ver in ("2.6", APP_VERSION, f"{APP_VERSION}.1"):
+        for arch in ("x64", "arm64", "x86"):
+            m = rx.search(f"MSRewardsAssistant_{ver}_{arch}_Setup")
+            assert m and m.group(1) == ver and m.group(3) == arch, (ver, arch)
+    for bad in ("MSRewardsAssistant_2.6_Setup",
+                "MSRewardsAssistant_next_x64_Setup",
+                f"MSRewardsAssistant_{APP_VERSION}_mips_Setup",
+                f"MSRewardsAssistant_{APP_VERSION}_x64_Setup.exe"):
+        assert not rx.search(bad), bad

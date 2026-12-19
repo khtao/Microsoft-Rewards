@@ -171,7 +171,7 @@ powershell -ExecutionPolicy Bypass -NoProfile -File .\verify_setup.ps1 -Mode Ful
 
 | 想改什么 | 改哪里 |
 | --- | --- |
-| 版本号 | `setup.iss` 顶部 `#define MyAppVersion`（同时作用于 `AppVersion` / `VersionInfoVersion`）；同步修改 `rewards_assistant/core/config.py` 的 `APP_VERSION` 与 `verify_setup.ps1` 的 `$VersionExpected` |
+| 版本号 | `setup.iss` 顶部 `#define MyAppVersion`（同时作用于 `AppVersion` / `VersionInfoVersion`）；同步修改 `rewards_assistant/core/config.py` 的 `APP_VERSION` 与 `verify_setup.ps1` 的 `$VersionExpected`。支持多段版本（如 `2.6.5`）：CI 的发布名校验按多段正则匹配，并把文件名版本与 `APP_VERSION` 比对，三处必须一致 |
 | 显示名 / 快捷方式名 | `#define MyAppName` |
 | 图标 | `SetupIconFile` 与 `[Icons]` 的 `IconFilename` |
 | 默认不建桌面图标 | `[Tasks]` 的 `desktopicon` 加 `Flags: unchecked` |
