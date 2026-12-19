@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from rewards_assistant.ui import theme, viewmodel as vm
+from rewards_assistant.ui.layout import clear_layout
 
 
 # ---------------------------------------------------------------- 圆环进度
@@ -212,7 +213,7 @@ class RingProgress(QAbstractButton):
                 p.setBrush(Qt.BrushStyle.NoBrush)
         # 三段式：上方「今日任务」/ 中间大百分比 / 下方「95 / 95 分」。
         # 用绝对高度的三个 QRectF，避免 adjust 叠加导致 hover 时互相重叠。
-        cx, cy = rect.center().x(), rect.center().y()
+        cy = rect.center().y()
         top = QRectF(rect.left(), cy - 52, rect.width(), 24)
         mid = QRectF(rect.left(), cy - 25, rect.width(), 50)
         bottom = QRectF(rect.left(), cy + 27, rect.width(), 24)
@@ -305,7 +306,6 @@ class StatusChip(QWidget):
         super().__init__(parent)
         self._lang = lang
         self._kind = "ready"
-        self._ticks = 0
         self._claim_hint = False
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -322,9 +322,16 @@ class StatusChip(QWidget):
         self._label.setMaximumWidth(340)
         lay.addWidget(self._label)
         lay.addStretch(1)
-        self._pulse = QTimer(self)
-        self._pulse.setInterval(60)
-        self._pulse.timeout.connect(self._tick_pulse)
+        # 呼吸交给 Qt 动画时钟：和全局动画同一帧率，不额外占一个 60ms
+        # 定时器，也不会因事件循环忙而丢帧后把相位越拉越偏。
+        self._pulse = QVariantAnimation(self)
+        self._pulse.setDuration(1600)
+        self._pulse.setLoopCount(-1)
+        self._pulse.setStartValue(0.0)
+        self._pulse.setEndValue(1.0)
+        self._pulse.setEasingCurve(QEasingCurve.Type.Linear)
+        self._pulse.valueChanged.connect(self._tick_pulse)
+        self._styled_color = ""
         self.set_state("ready", vm.tr(lang, "status.ready"))
 
     def set_language(self, lang: str) -> None:
@@ -356,23 +363,29 @@ class StatusChip(QWidget):
         self.setMinimumHeight(row_h)
         self.updateGeometry()
         # 截图里这行是绿色粗体大字，不再是 12px 的次要说明。
-        self._label.setStyleSheet(
-            f"color:{color.name()};font-size:15px;font-weight:700;"
-            "background:transparent;")
+        # setStyleSheet 会触发 QSS 重解析与控件重绘；状态文案频繁刷新但
+        # 颜色多半不变，只在颜色真的变化时才重设样式。
+        if color.name() != self._styled_color:
+            self._styled_color = color.name()
+            self._label.setStyleSheet(
+                f"color:{color.name()};font-size:15px;font-weight:700;"
+                "background:transparent;")
         # 运行中呼吸；其它状态恒定
+        running = self._pulse.state() == QAbstractAnimation.State.Running
         if kind == "busy":
-            if not self._pulse.isActive():
-                self._ticks = 0
+            if not running:
                 self._pulse.start()
-        else:
+        elif running:
             self._pulse.stop()
             self._dot.set_alpha(1.0)
+        else:
+            self._dot.set_alpha(1.0)
 
-    def _tick_pulse(self) -> None:
-        self._ticks += 1
-        # 0.55 ~ 1.0 之间缓慢呼吸，周期约 1.6s
-        self._dot.set_alpha(0.55 + 0.45 * (0.5 + 0.5 * math.sin(
-            self._ticks * 2 * math.pi / 26)))
+    def _tick_pulse(self, phase) -> None:
+        # 0.55 ~ 1.0 之间缓慢呼吸，周期 1.6s；相位由动画时钟给出，
+        # 暂停 / 恢复不会像计数器那样累积漂移。
+        self._dot.set_alpha(0.55 + 0.45 * (0.5 + 0.5 * math.cos(
+            2 * math.pi * float(phase))))
 
     def set_text(self, text: str) -> None:
         """由「同步 / 搜索 / 收尾 / 失败」等状态文案自动判色。"""
@@ -1048,6 +1061,7 @@ class CalendarGrid(QWidget):
         self._refit_timer = QTimer(self)
         self._refit_timer.setSingleShot(True)
         self._refit_timer.timeout.connect(self._refit_cells)
+        self._cells_key = None
 
     def _refit_cells(self) -> None:
         """只遍历此刻仍挂在本 grid 上的格子；旧格子已不在 findChildren 里。"""
@@ -1056,17 +1070,22 @@ class CalendarGrid(QWidget):
 
     def clear_grid(self) -> None:
         self._refit_timer.stop()
-        while self._grid.count():
-            item = self._grid.takeAt(0)
-            w = item.widget()
-            if w is not None:
-                w.setParent(None)
-                w.deleteLater()
+        self._cells_key = None
+        clear_layout(self._grid)
 
     def set_cells(self, cells: Iterable[dict], title: str, summary: dict,
                   empty_text: str = "") -> None:
         cells = list(cells)
+        # 每次同步都会刷新日历；内容没变时不要销毁重建整批 CalendarCell，
+        # 否则既浪费控件/QSS 解析，又会在设置页看到一次明显的闪烁。
+        # 主题与语言也进签名：这两者会改变格子配色与文案。
+        key = (repr(cells), title, repr(summary), empty_text, theme.scheme())
+        if key == self._cells_key:
+            # 控件不重建，但窗口宽度可能变了，仍按真实宽度补一次字号。
+            self._refit_timer.start(0)
+            return
         self.clear_grid()
+        self._cells_key = key
         unit = cells[0].get("unit", "day") if cells else "day"
         columns = 7 if unit == "day" else 1
         # 七列等宽时略收紧列间距，给四位数多留几像素；周 / 月单列保持原样。

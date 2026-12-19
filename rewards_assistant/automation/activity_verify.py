@@ -68,6 +68,7 @@ class Verification:
     retry: list = field(default_factory=list)
     delta: Optional[int] = None
     delta_key: str = ""
+    gains: int = 0
 
     @property
     def confirmed(self) -> int:
@@ -104,7 +105,12 @@ def _as_int(value) -> Optional[int]:
 
 
 def points_delta(baseline: Optional[dict], current: Optional[dict]) -> tuple[Optional[int], str]:
-    """返回 (积分变化, 口径)；两页都读不到积分时为 ``(None, "")``。"""
+    """返回 (积分变化, 口径)；两页都读不到积分时为 ``(None, "")``。
+
+    负值仍原样返回供运行日志/界面展示，但**不是**「本轮没得分」的证据：
+    微软按 UTC 换日会让页面「今日积分」在 CST 清晨归零，兑换也会让可用
+    余额下降。判定逻辑必须把负差值当成口径不可判定（见 ``check_task``）。
+    """
     for key in _DELTA_KEYS:
         before = _as_int((baseline or {}).get(key))
         after = _as_int((current or {}).get(key))
@@ -158,31 +164,56 @@ def match_card(task, report: Optional[Report]) -> Optional[Card]:
     return group[index] if 0 <= index < len(group) else None
 
 
-def check_task(task, report: Report, delta: Optional[int]) -> TaskCheck:
-    """双重确认：官方显示完成 + 本轮积分到账（卡面得分或积分增长）。"""
+def card_gain(task, baseline: Optional[Report], report: Report) -> Optional[int]:
+    """该卡卡面得分相对点击前基线的增量；基线不可读时返回 ``None``。"""
+    if baseline is None:
+        return None
+    before = match_card(task, baseline)
+    after = match_card(task, report)
+    if before is None or after is None:
+        return None
+    return int(after.earned or 0) - int(before.earned or 0)
+
+
+def check_task(task, report: Report, delta: Optional[int],
+               gain: Optional[int] = None) -> TaskCheck:
+    """双重确认：官方显示完成 + 本轮积分到账（卡面得分或积分增长）。
+
+    ``delta`` 是全局积分差值，``gain`` 是这张卡相对基线的卡面得分增量：
+    全局口径会被跨日归零、兑换扣分污染，逐卡增量能救回「全局 0 增长但
+    这张卡确实得分」的情况；负的全局差值一律视为口径不可判定，而不是
+    「本轮没得分」，避免把已完成卡片全量重新点一遍。
+    """
     card = match_card(task, report)
     if card is None:
         return TaskCheck(task, None, False, False, "未匹配到官方任务卡")
     done = bool(card.completed) or (card.points > 0 and card.earned >= card.points)
+    unusable = delta is None or delta < 0
+    grew = gain is not None and gain > 0
     # card.earned 由页面 isCompleted / 完成徽章折算，是该卡得分的直接证据；
-    # 积分口径可读且完全没有增长时，不把「完成」直接当成「已获得积分」。
-    paid = card.earned > 0 and (delta is None or delta > 0)
+    # 积分口径可信且完全没有增长时，不把「完成」当成到账——卡面得分可能
+    # 只是前端先渲染、服务端记账还没落，逐卡增量此时只用于诊断，不放行。
+    paid = card.earned > 0 and (unusable or delta > 0)
     if not done:
         reason = "官方任务卡仍未完成"
     elif not paid:
-        reason = ("任务已完成但本轮积分未增长" if delta is not None and delta <= 0
-                  else "任务已完成但未读到得分")
+        reason = ("任务已完成但卡面得分尚未计入积分" if grew
+                  else ("任务已完成但本轮积分未增长"
+                        if delta is not None and delta == 0
+                        else "任务已完成但未读到得分"))
     else:
         reason = "已完成且积分到账"
     return TaskCheck(task, card, done, paid, reason)
 
 
 def decide_reclicks(tasks: Sequence, state: Optional[OfficialState],
-                    baseline_points: Optional[dict] = None) -> Verification:
+                    baseline_points: Optional[dict] = None,
+                    baseline_state: Optional[OfficialState] = None) -> Verification:
     """决定补点对象：只返回未双重确认的任务，顺序与原始任务列表一致。
 
     核验不可用时保守地把全部任务列入补点（宁可多点一次，不可漏点），由运行器
-    的遍数上限兜底；绝不把「读不到」翻译成「已完成」。
+    的遍数上限兜底；绝不把「读不到」翻译成「已完成」。``baseline_state`` 是
+    点击前的只读快照，用来给每张卡提供得分增量的直接证据。
     """
     tasks = list(tasks)
     if state is None or not state.ok or state.report is None:
@@ -192,6 +223,11 @@ def decide_reclicks(tasks: Sequence, state: Optional[OfficialState],
                   for t in tasks]
         return Verification(state, checks, list(tasks))
     delta, key = points_delta(baseline_points, state.points)
-    checks = [check_task(t, state.report, delta) for t in tasks]
+    baseline_report = (baseline_state.report
+                       if baseline_state is not None and baseline_state.ok else None)
+    gains = [card_gain(t, baseline_report, state.report) for t in tasks]
+    checks = [check_task(t, state.report, delta, g)
+              for t, g in zip(tasks, gains)]
     retry = [c.task for c in checks if not c.confirmed]
-    return Verification(state, checks, retry, delta, key)
+    return Verification(state, checks, retry, delta, key,
+                        sum(1 for g in gains if g is not None and g > 0))

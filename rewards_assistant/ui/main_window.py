@@ -54,6 +54,7 @@ from rewards_assistant.ui.icons import gear_pixmap, login_badge_pixmap
 from rewards_assistant.ui.login_dialog import LoginDialog
 from rewards_assistant.ui import home_icons
 from rewards_assistant.ui import effects, theme, viewmodel as vm
+from rewards_assistant.ui.layout import clear_layout as _clear_layout
 from rewards_assistant.ui.account_page import AccountPage, account_avatar
 from rewards_assistant.ui.viewmodel import (calendar_days, calendar_months,
                         calendar_summary, calendar_week, group_tasks,
@@ -99,28 +100,6 @@ def should_hide_in_tray(controller) -> bool:
                 and controller.tray is not None)
 
 
-def _clear_layout(layout) -> None:
-    """移除布局里的控件并立刻脱离父级，避免 deleteLater 排队期间仍被绘制。
-
-    ``QLayout.takeAt()`` 只把控件移出布局，QWidget 仍是父控件的子对象；只调
-    ``deleteLater()`` 时，在事件循环真正删除它之前，旧控件会和新控件叠在
-    一起被画出来（设置页连续切强度档位时右列文字重影就是这个原因）。
-    """
-    while layout.count():
-        item = layout.takeAt(0)
-        if item is None:
-            continue
-        w = item.widget()
-        if w is not None:
-            try:
-                w.hide()
-                w.setParent(None)
-                w.deleteLater()
-            except RuntimeError:
-                pass
-        sub = item.layout()
-        if sub is not None:
-            _clear_layout(sub)
 
 
 # ---------------------------------------------------------------- 后台线程
@@ -534,11 +513,14 @@ class HomePage(QWidget):
         """主状态行单行显示；过长文案的全文放到页面底部次要详情。"""
         clean = text or tr(self._lang, "status.ready")
         self.status_chip.set_text(clean)
-        self.status.setText(clean if len(clean) > 24 else "")
+        detail = clean if len(clean) > 24 else ""
+        if self.status.text() != detail:
+            self.status.setText(detail)
 
     def set_detail(self, text: str) -> None:
         """次要详情（导出路径、抓取结果等），不抢占主状态行。"""
-        self.status.setText(text)
+        if self.status.text() != text:
+            self.status.setText(text)
 
 
 # ---------------------------------------------------------------- 设置页
@@ -873,10 +855,16 @@ class SettingsPage(QWidget):
         事件循环处理前仍挂在父级上被绘制，连续切档会让新旧两行文字叠在一起
         （设置页长图里「16–29 秒 / 35%」的重影就是这个原因）。
         """
-        _clear_layout(self.defaults_grid)
         rows = vm.default_settings_summary(
             self.app.prefs, self.app.lang,
             current_rounds=self.current_search_rounds(), compact=True)
+        # 每次同步 / 切设置都会调到这个函数；文字没变时不销毁重建整批
+        # QLabel，既省掉 QSS 解析与重绘，也避免摘要区闪一下。
+        key = (repr(rows), self.app.lang, theme.scheme())
+        if key == getattr(self, "_defaults_key", None):
+            return
+        _clear_layout(self.defaults_grid)
+        self._defaults_key = key
         for i, (label, value) in enumerate(rows):
             cell = QLabel(f"{label} · <b>{value}</b>")
             cell.setTextFormat(Qt.TextFormat.RichText)
@@ -1315,7 +1303,12 @@ class ModernMainWindow(QWidget):
         if hasattr(self, "home"):
             self.home.set_login_badge(ok)
         self.sync_claim_state()
-        self.log("登录状态：" + str(text))
+        # 同步链路会反复上报同一登录态；只在文案真的变化时写一条日志，
+        # 避免 debug.log 里堆满重复的「登录状态：已登录」。
+        label = "登录状态：" + str(text)
+        if label != getattr(self, "_last_login_log", ""):
+            self._last_login_log = label
+            self.log(label)
 
     def update_running_state(self) -> None:
         """单一状态源：运行期变停止按钮 + 全面禁用同步；同步期只禁用按钮。"""
@@ -1639,10 +1632,12 @@ class ModernMainWindow(QWidget):
 
     def log(self, message: str) -> None:
         """唯一运行日志 ``debug.log``：一条 INFO，不再另写一份 run.log。"""
-        line = f"[{datetime.now().strftime('%H:%M:%S')}] {redact(message)}"
+        clean = redact(message)
+        line = f"[{datetime.now().strftime('%H:%M:%S')}] {clean}"
         self._log_lines.append(line)   # deque(maxlen) 自动丢弃最旧一行，不整表拷贝
         if self.prefs.get("ui_log_enabled", True):
-            debug_log.info("ui", redact(message))
+            # debug_log 内部还会脱敏一层；这里传已处理的文本即可，不重复调用。
+            debug_log.info("ui", clean)
 
     def export_logs(self) -> None:
         default = str(data_dir() / timestamped_zip_name("run-log"))

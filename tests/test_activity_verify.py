@@ -120,6 +120,40 @@ def test_decide_reclicks_reclicks_all_when_no_points_gained():
     assert [t.name for t in result.retry] == ["每日活动", "拼图"]
 
 
+def test_negative_delta_is_unusable_not_evidence_of_no_gain():
+    """跨日归零 / 兑换扣分会让全局差值为负，不能据此全量补点。"""
+    done = _card("测验", completed=True, earned=10)
+    # 页面「今日积分」被 UTC 换日归零
+    c = av.check_task(_task("测验"), _report([done], today=0), -50)
+    assert c.confirmed and "积分到账" in c.reason
+    result = av.decide_reclicks([_task("测验")],
+                                _state([done], today=0), {"today": 50})
+    assert result.delta == -50 and result.confirmed == 1 and result.retry == []
+    # 可用余额被兑换扣分，同样不把已完成卡当成没到账
+    result = av.decide_reclicks([_task("测验")],
+                                _state([done], available=850),
+                                {"available": 900})
+    assert result.delta == -50 and result.confirmed == 1
+
+
+def test_card_gain_is_diagnostic_not_a_bypass_of_zero_delta():
+    """积分口径可信但零增长时，逐卡增量只用于诊断，仍保守补点。"""
+    done = _card("测验", completed=True, earned=10)
+    # 基线里两张卡都未得分；当前「测验」卡面得分 10
+    base_report = _report([
+        _card("测验", completed=False, earned=0),
+        _card("拼图", completed=False, earned=0)], today=5, available=100)
+    baseline = av.OfficialState(base_report, True, "")
+    state = _state([done, _card("拼图")], today=5, available=100)
+    result = av.decide_reclicks([_task("测验"), _task("拼图")], state,
+                                {"today": 5, "available": 100},
+                                baseline_state=baseline)
+    assert result.gains == 1, "逐卡增长数记进核验结果，便于排查记账延迟"
+    assert result.delta == 0
+    assert [c.reason for c in result.checks][0] == "任务已完成但卡面得分尚未计入积分"
+    assert [t.name for t in result.retry] == ["测验", "拼图"]
+
+
 def test_decide_reclicks_is_conservative_when_verification_unavailable():
     tasks = [_task("每日活动"), _task("拼图")]
     for state in (None, av.OfficialState(None, False, "会话暂时不可用")):

@@ -109,7 +109,13 @@ def set_scheme(scheme: str) -> str:
 
 
 def current() -> Dict[str, str]:
-    return dict(_CURRENT)
+    """返回当前配色表本体（**只读用**），不再每帧复制一份。
+
+    自绘控件的 paintEvent / hover 呼吸每帧都会取色；以前每次调用都要拷贝
+    约 45 项字典，动画期间纯属无谓的分配。``set_scheme`` 会换成另一份新
+    字典而非原地修改，因此已取到的引用不会在主题切换时突然变色。
+    """
+    return _CURRENT
 
 
 def scheme() -> str:

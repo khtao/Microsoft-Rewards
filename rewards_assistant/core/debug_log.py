@@ -124,8 +124,8 @@ def format_record(level: str, source: str, message: str, *,
     for key, value in sorted(merged.items()):
         line += f" | {_redact(key)}={_redact(value)}"
     if exc is not None:
-        for extra in _exception_lines(exc):
-            line += "\n    " + extra
+        for extra_line in _exception_lines(exc):
+            line += "\n    " + extra_line
     return line
 
 

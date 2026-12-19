@@ -205,6 +205,43 @@ class Store:
 
     # ------------------------------------------------------------------ 任务
 
+    _UPSERT_TASK_SQL = """
+        INSERT INTO tasks (day, key, name, category, points_max, points_earned,
+                           complete, link, manual, title_source, offer_id, raw_name, updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+        ON CONFLICT(day, key) DO UPDATE SET
+            name=excluded.name,
+            category=excluded.category,
+            points_max=excluded.points_max,
+            points_earned=excluded.points_earned,
+            complete=excluded.complete,
+            link=COALESCE(NULLIF(excluded.link, ''), tasks.link),
+            manual=excluded.manual,
+            title_source=excluded.title_source,
+            offer_id=excluded.offer_id,
+            raw_name=excluded.raw_name,
+            updated_at=excluded.updated_at
+    """
+
+    @staticmethod
+    def _task_payload(day: str, row, now: str) -> tuple:
+        """单条 / 批量写入共用的参数组装，保证 UPSERT 语义完全一致。"""
+        return (
+            day,
+            str(row["key"]),
+            str(row["name"]),
+            str(row["category"]),
+            int(row["points_max"]),
+            int(row["points_earned"]),
+            1 if row["complete"] else 0,
+            row.get("link") or "",
+            1 if row.get("manual", False) else 0,
+            row.get("title_source", "guess"),
+            row.get("offer_id") or "",
+            row.get("raw_name") or "",
+            now,
+        )
+
     def upsert_task(
         self,
         day: str,
@@ -220,82 +257,22 @@ class Store:
         offer_id: str = "",
         raw_name: str = "",
     ) -> None:
-        now = datetime.now().isoformat(timespec="seconds")
-        with self.tx() as conn:
-            conn.execute(
-                """
-                INSERT INTO tasks (day, key, name, category, points_max, points_earned,
-                                   complete, link, manual, title_source, offer_id, raw_name, updated_at)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
-                ON CONFLICT(day, key) DO UPDATE SET
-                    name=excluded.name,
-                    category=excluded.category,
-                    points_max=excluded.points_max,
-                    points_earned=excluded.points_earned,
-                    complete=excluded.complete,
-                    link=COALESCE(NULLIF(excluded.link, ''), tasks.link),
-                    manual=excluded.manual,
-                    title_source=excluded.title_source,
-                    offer_id=excluded.offer_id,
-                    raw_name=excluded.raw_name,
-                    updated_at=excluded.updated_at
-                """,
-                (
-                    day,
-                    key,
-                    name,
-                    category,
-                    int(points_max),
-                    int(points_earned),
-                    1 if complete else 0,
-                    link or "",
-                    1 if manual else 0,
-                    title_source,
-                    offer_id or "",
-                    raw_name or "",
-                    now,
-                ),
-            )
+        self.upsert_tasks(day, [{
+            "key": key, "name": name, "category": category,
+            "points_max": points_max, "points_earned": points_earned,
+            "complete": complete, "link": link, "manual": manual,
+            "title_source": title_source, "offer_id": offer_id,
+            "raw_name": raw_name,
+        }])
 
     def upsert_tasks(self, day: str, rows) -> int:
-        """一次事务批量写入当日任务；与 ``upsert_task`` 的 UPSERT 语义完全一致。"""
+        """一次事务批量写入当日任务；单条入口也复用同一份 SQL 与参数组装。"""
         now = datetime.now().isoformat(timespec="seconds")
-        payload = [(
-            day,
-            str(r["key"]),
-            str(r["name"]),
-            str(r["category"]),
-            int(r["points_max"]),
-            int(r["points_earned"]),
-            1 if r["complete"] else 0,
-            r.get("link") or "",
-            1 if r.get("manual", False) else 0,
-            r.get("title_source", "guess"),
-            r.get("offer_id") or "",
-            r.get("raw_name") or "",
-            now,
-        ) for r in rows]
+        payload = [self._task_payload(day, r, now) for r in rows]
         if not payload:
             return 0
         with self.tx() as conn:
-            conn.executemany(
-                """
-                INSERT INTO tasks (day, key, name, category, points_max, points_earned,
-                                   complete, link, manual, title_source, offer_id, raw_name, updated_at)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
-                ON CONFLICT(day, key) DO UPDATE SET
-                    name=excluded.name,
-                    category=excluded.category,
-                    points_max=excluded.points_max,
-                    points_earned=excluded.points_earned,
-                    complete=excluded.complete,
-                    link=COALESCE(NULLIF(excluded.link, ''), tasks.link),
-                    manual=excluded.manual,
-                    title_source=excluded.title_source,
-                    offer_id=excluded.offer_id,
-                    raw_name=excluded.raw_name,
-                    updated_at=excluded.updated_at
-                """, payload)
+            conn.executemany(self._UPSERT_TASK_SQL, payload)
         return len(payload)
 
     def remove_missing_official_tasks(self, day: str, current_keys) -> int:
@@ -364,12 +341,15 @@ class Store:
             "SELECT available_points, available_synced_at FROM daily WHERE day=?",
             (yesterday,),
         ).fetchone()
-        totals = conn.execute(
-            "SELECT SUM(points_earned) e, SUM(points_max) m FROM tasks WHERE day=?",
-            (day,),
-        ).fetchone()
-
-        task_earned = int(totals["e"] or 0)
+        # 汇总与完成数共用同一批 rows：少一次聚合查询，也避免两次查询之间
+        # 有写入时「任务明细」与「积分合计」来自不同快照。
+        task_earned = 0
+        points_max = 0
+        done = 0
+        for r in rows:
+            task_earned += int(r["points_earned"] or 0)
+            points_max += int(r["points_max"] or 0)
+            done += 1 if r["complete"] else 0
         today_balance = (int(current["available_points"])
                          if current is not None and current["available_synced_at"] is not None
                          else None)
@@ -382,7 +362,6 @@ class Store:
                       else None)
         earned, source, baseline = calculate_daily_points(
             today_balance, yesterday_balance, task_earned, page_today)
-        done = sum(1 for r in rows if r["complete"])
         return {
             "day": day,
             "points_earned": earned,
@@ -395,7 +374,7 @@ class Store:
                                  if current is not None and current["claimable_points"] is not None
                                  else None),
             "page_points_synced_at": (current["page_points_synced_at"] if current else None),
-            "points_max": int(totals["m"] or 0),
+            "points_max": points_max,
             "tasks_done": done,
             "tasks_total": len(rows),
             "all_done": all_reward_tasks_done(rows),

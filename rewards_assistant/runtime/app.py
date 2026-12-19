@@ -474,7 +474,10 @@ class Application(QObject):
             self._today = now.date()
             self._fired.clear()
             self._remember_run_day(now)
-            self.window.refresh_all()
+            # 低内存守护 / 唤醒过程中窗口可能尚未建好，30 秒调度器不该
+            # 因为一次跨天 tick 抛 AttributeError 打断后续定时判断。
+            if self.window is not None:
+                self.window.refresh_all()
             self._toast("新的一天，今日任务已重置，加油 💪")
 
         # 自动同步
@@ -1098,7 +1101,12 @@ class Application(QObject):
                              timeout_ms=10000 if severe else 8000)
 
     def _log(self, message: str) -> None:
-        """日志是启动期的总闸门，绝不能因为控制台编码不支持中文而中断。"""
+        """日志是启动期的总闸门，绝不能因为控制台编码不支持中文而中断。
+
+        同时写进唯一的 debug.log：同步失败、自动运行统计、定时触发等控制器
+        状态此前只出现在控制台，导出的 run.log 视图里完全看不到。落盘失败
+        不能影响业务，也不影响控制台输出。
+        """
         line = f"[{datetime.now():%H:%M:%S}] {message}"
         try:
             print(line, flush=True)
@@ -1113,6 +1121,10 @@ class Application(QObject):
             except Exception:
                 pass
         except (OSError, ValueError):
+            pass
+        try:
+            debug_log.info("app", message)
+        except Exception:
             pass
 
     def _daily_housekeeping(self) -> None:

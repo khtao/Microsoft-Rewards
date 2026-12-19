@@ -280,8 +280,10 @@ class ActivityWorker(QThread):
                 stats["verify_rounds"] += 1
                 result = decide_reclicks(
                     self.tasks, state,
-                    baseline.points if baseline is not None else None)
+                    baseline.points if baseline is not None else None,
+                    baseline_state=baseline)
                 stats["verified"] = result.confirmed
+                stats["card_gains"] = result.gains
                 stats["points_delta"] = result.delta
                 stats["points_delta_key"] = result.delta_key
                 stats["unverified"] = [c.task.name for c in result.checks
@@ -291,7 +293,8 @@ class ActivityWorker(QThread):
                 debug_log.info("activity", "官方核验完成",
                                pass_no=pass_no, confirmed=result.confirmed,
                                retry=len(result.retry), delta=result.delta,
-                               delta_source=result.delta_key, ok=state.ok)
+                               delta_source=result.delta_key,
+                               card_gains=result.gains, ok=state.ok)
                 for check in result.checks:
                     debug_log.debug("activity", "任务核验结论",
                                     task=check.task.name, done=check.done,
