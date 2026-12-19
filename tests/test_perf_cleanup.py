@@ -7,11 +7,9 @@
 from __future__ import annotations
 
 import ast
-import os
 import sqlite3
 from pathlib import Path
 
-import pytest
 
 from rewards_assistant.core import config, state
 
@@ -162,10 +160,10 @@ def test_single_log_file_still_holds_after_optimization(tmp_path, monkeypatch):
 
 # ---------------------------------------------------------------- 5. 版本
 
-def test_version_is_2_6():
-    assert config.APP_VERSION == "2.6"
-    assert _src("MSRewardsAssistant.spec").count("APP_VERSION = '2.6'") == 1
-    assert '#define MyAppVersion "2.6"' in _src("installer/setup.iss")
-    assert "$VersionExpected = '2.6'" in _src("installer/verify_setup.ps1")
+def test_version_is_2_6_5():
+    assert config.APP_VERSION == "2.6.5"
+    assert _src("MSRewardsAssistant.spec").count("APP_VERSION = '2.6.5'") == 1
+    assert '#define MyAppVersion "2.6.5"' in _src("installer/setup.iss")
+    assert "$VersionExpected = '2.6.5'" in _src("installer/verify_setup.ps1")
 
 

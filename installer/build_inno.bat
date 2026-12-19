@@ -24,8 +24,8 @@ set "ICO=%ROOT%\assets\icons\app.ico"
 set "MSGEN=%ROOT%\installer\Messages.en.isl"
 set "MSGZH=%ROOT%\installer\Messages.zh.isl"
 set "DIST=%ROOT%\dist\MSRewardsAssistant"
-REM Release name carries version + CPU arch: MSRewardsAssistant_2.6_x64_Setup.exe
-set "VER=2.6"
+REM Release name carries version + CPU arch: MSRewardsAssistant_2.6.5_x64_Setup.exe
+set "VER=2.6.5"
 for /f "tokens=3 delims= " %%V in ('findstr /C:"#define MyAppVersion" "%ISS%"') do set "VER=%%~V"
 set "ARCH=x64"
 if /i "%PROCESSOR_ARCHITECTURE%"=="ARM64" set "ARCH=arm64"

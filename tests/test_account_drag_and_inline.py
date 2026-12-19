@@ -5,8 +5,6 @@
 """
 from __future__ import annotations
 
-import os
-import sqlite3
 from pathlib import Path
 
 import pytest
@@ -37,7 +35,6 @@ def _page():
 
 def test_no_brand_block_and_cards_follow_back_button(qapp):
     from PySide6.QtWidgets import QLabel, QScrollArea
-    from rewards_assistant.ui.account_page import AccountPage
 
     page = _page()
     texts = [w.text() for w in page.findChildren(QLabel)]
@@ -158,11 +155,18 @@ def test_no_sort_tool_or_bottom_tools_and_card_buttons_replaced_them(qapp):
         assert [b.property("kind") for b in btns] == ["manage", "delete"]
         assert [b.text() for b in btns] == ["管理账户", "删除账户"]
         assert not hasattr(card, "dot"), "单选圆点已删除"
-        row = card.layout()
-        assert row.itemAt(0).widget() is card.findChildren(QLabel)[0], \
-            "头像在最左侧"
-        assert row.itemAt(row.count() - 1).layout() is not None, \
-            "操作键竖排在最右侧"
+        grid = card.layout()
+        assert grid.rowCount() == 2 and grid.columnCount() == 3, \
+            "统一 3 列 × 2 行网格"
+        first = grid.itemAtPosition(0, 0).layout()
+        assert first is card.first_col and first.count() == 4, \
+            "首列是跨两行的等间距竖排"
+        assert first.itemAt(1).widget() is card.findChildren(QLabel)[0], \
+            "头像在首列第一项"
+        assert [grid.itemAtPosition(r, 2).widget().property("kind")
+                for r in (0, 1)] == ["manage", "delete"], \
+            "两个操作键固定在末列的两行"
+        assert not hasattr(card, "divider"), "参考截图没有分隔线"
     src = (ROOT / "rewards_assistant" / "ui" /
            "account_page.py").read_text("utf-8")
     assert "QInputDialog" not in src and "QDialog" not in src
@@ -225,40 +229,38 @@ def test_inline_editor_cancel_restores_add_entry(qapp):
 
 # ---------------------------------------------------------------- 卡片视觉风格
 
-def test_account_page_matches_the_reference_card_style(qapp):
-    """浮起返回键 / 大圆角卡 / 选中蓝光晕 / 淡蓝淡红操作键。"""
-    from PySide6.QtWidgets import QGraphicsDropShadowEffect
-
+def test_account_page_uses_flat_card_style(qapp):
+    """扁平返回键 / 单一细边卡片 / 淡蓝淡红操作键，全页无投影、无左边框叠加。"""
     instances.create_instance("附加账户", "zh")
     page = _page()
     assert page.back_btn.text() == "←  返回"
     assert page.back_btn.property("hero") == "true"
     assert page.back_btn.width() >= 100 and page.back_btn.height() >= 40
-    assert isinstance(page.back_btn.graphicsEffect(),
-                      QGraphicsDropShadowEffect)
+    assert page.back_btn.graphicsEffect() is None, "返回键不再有投影"
 
     assert page.cards_lay.spacing() >= 12, "卡片之间留白更大"
     card = page._cards[0]
     assert card.layout().spacing() >= 10
     assert card.layout().contentsMargins().left() >= 12
-    assert "border-radius: 18px" in card.styleSheet()
+    assert "border-radius: 14px" in card.styleSheet()
     sel = [c for c in page._cards if c.ident == page._selected][0]
-    assert "3px solid" in sel.styleSheet() and "background:" in sel.styleSheet()
-    assert isinstance(sel.graphicsEffect(), QGraphicsDropShadowEffect)
-    assert sel.graphicsEffect().blurRadius() >= 18, "选中卡片有蓝色光晕"
-    # 反复选中不应堆积 effect 对象
-    before = sel.graphicsEffect()
+    style = sel.styleSheet()
+    assert "1px solid" in style and "background:" in style
+    assert "border-left" not in style, "左侧不再叠一条边框线"
+    assert style.count("border:") == 1, "选中态只有一圈边框"
+    assert sel.graphicsEffect() is None
+    # 反复选中不应产生 / 堆积任何图形特效
     sel.set_selected(True)
-    assert sel.graphicsEffect() is before
+    assert sel.graphicsEffect() is None
     others = [c for c in page._cards if c is not sel]
-    assert others and all(isinstance(c.graphicsEffect(),
-                                     QGraphicsDropShadowEffect) for c in others)
+    assert others and all(c.graphicsEffect() is None for c in others)
 
     css = __import__("rewards_assistant.ui.theme", fromlist=["x"]).stylesheet()
     assert "QPushButton#acctCardBtn[kind=\"delete\"]" in css
     assert "rgba(" in css and 'hero="true"' in css
-    assert "qlineargradient" in css, "返回键是浮起的浅色渐变块"
-    assert "border-radius: 12px" in css, "操作键圆角"
+    assert "qlineargradient" not in css, "扁平化后不再有渐变"
+    assert "QFrame#acctFooter" in css, "底部操作区是独立扁平容器"
+    assert "border-radius: 12px" in css
     page.deleteLater()
 
 

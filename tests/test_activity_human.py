@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-import pytest
 
 from rewards_assistant.automation import activity_click as act
 from rewards_assistant.automation import activity_verify as av

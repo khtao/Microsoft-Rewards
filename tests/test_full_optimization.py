@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QWidget
 
 from rewards_assistant.ui import effects, theme, viewmodel as vm
 from rewards_assistant.ui.layout import clear_layout

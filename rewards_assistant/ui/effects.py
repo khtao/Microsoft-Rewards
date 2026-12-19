@@ -146,13 +146,15 @@ def stagger_enter(widgets: Iterable[QWidget]) -> None:
     """对齐插件版 ``.enter``：260ms 淡入，逐项错开 85ms。动画始终开启。"""
     items = [w for w in widgets if w is not None]
     for i, w in enumerate(items):
-        # 同一控件重复入场时先停掉旧动画，避免 effect 叠加与动画对象堆积。
+        # 同一控件重复入场时先停掉旧动画并摘掉登记，避免 effect 叠加与
+        # 动画对象堆积（旧动画 stop 后不会再触发 finished 回调）。
         for old in _animations_of(w):
             try:
                 old.setProperty("hsaCancelled", True)
                 old.stop()
             except RuntimeError:
                 pass
+            _forget(w, old)
         delay = vm.stagger_delay(i)
         _eff, anim = _make_fade(w, delay)
         if delay:
@@ -176,3 +178,4 @@ def fade_in(widget: QWidget) -> None:
     _eff, anim = _make_fade(widget)
     widget._hsa_fade = anim                 # type: ignore[attr-defined]
     anim.start()
+

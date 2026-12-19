@@ -19,12 +19,12 @@
 ; build_inno.bat passes /dMyOutputBaseFilename and /dMyArchAllowed so every
 ; release file carries the version and the processor requirement.
 #ifndef MyOutputBaseFilename
-  #define MyOutputBaseFilename "MSRewardsAssistant_2.6_x64_Setup"
+  #define MyOutputBaseFilename "MSRewardsAssistant_2.6.5_x64_Setup"
 #endif
 #ifndef MyArchAllowed
   #define MyArchAllowed "x64compatible"
 #endif
-#define MyAppVersion "2.6"
+#define MyAppVersion "2.6.5"
 #define MyAppPublisher "MS Rewards Assistant"
 #define MyAppExeName "MSRewardsAssistant.exe"
 #define MyAppDataDir "MSRewardsAssistant"

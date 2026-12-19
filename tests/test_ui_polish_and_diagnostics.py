@@ -12,7 +12,6 @@
 from __future__ import annotations
 
 import os
-import re
 import zipfile
 from datetime import datetime
 from pathlib import Path
@@ -30,7 +29,6 @@ from rewards_assistant.runtime import app as app_mod; from rewards_assistant.aut
 from rewards_assistant.core import config # noqa: E402
 from rewards_assistant.ui import icons  # noqa: E402
 from rewards_assistant.ui import main_window as mw  # noqa: E402
-from rewards_assistant.ui import theme  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 

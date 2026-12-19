@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime
 from types import SimpleNamespace
 
 import pytest
@@ -216,5 +215,5 @@ def test_skipped_sync_does_not_refresh_timestamp(isolated):
 
 # ---------------------------------------------------------------- 版本
 
-def test_version_is_2_6():
-    assert APP_VERSION == "2.6"
+def test_version_is_2_6_5():
+    assert APP_VERSION == "2.6.5"

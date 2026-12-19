@@ -229,8 +229,15 @@ def test_auto_login_is_a_per_account_mark_not_a_login_gate():
     assert 'obj.pop("auto_login", None)' not in boot, "旧字段不再被清掉"
     assert '"auto_login": bool(obj.get' in boot
     assert _src("rewards_assistant/__main__.py").count("outcome.get(\"enter\"") == 1
-    assert "auto_login_sw" in _src("rewards_assistant/ui/account_page.py")
-    assert "auto_login_sw" in _src("rewards_assistant/ui/main_window.py")
+    # 账户页卡片是自动登录的唯一入口：15px 圆形对钩在「自动登录」文字上方
+    page = _src("rewards_assistant/ui/account_page.py")
+    assert "CircleCheck" in page and "auto_login_toggled" in page
+    assert "SIZE = 15" in page
+    assert "_sync_auto_login" not in page and "auto_login_sw" not in page
+    # 设置页不再重复放这个开关
+    win = _src("rewards_assistant/ui/main_window.py")
+    assert "auto_login_sw" not in win
+    assert 'tr(lang, "auto_login")' not in win
     assert "AccountPickerDialog" not in _src("rewards_assistant/runtime/app.py")
     assert not (ROOT / "rewards_assistant/ui/account_picker.py").exists()
     assert not (ROOT / "rewards_assistant/ui/login_page.py").exists()

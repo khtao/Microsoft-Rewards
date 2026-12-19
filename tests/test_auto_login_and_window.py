@@ -135,42 +135,51 @@ def test_autostart_style_argv_keeps_enter_and_instance(monkeypatch):
 
 # ---------------------------------------------------------------- 界面开关
 
-def test_account_page_switch_writes_only_the_selected_account(qapp):
+def test_account_page_check_writes_only_its_own_account(qapp):
+    """卡片头像下的圆形对钩只写这张卡自己账号，与当前选中项无关。"""
     from rewards_assistant.ui.account_page import AccountPage
 
     other = instances.create_instance("工作账号", "zh")
     ident = str(other["id"])
     page = AccountPage()
     page.refresh()
-    page._select(ident)
-    assert page.auto_login_sw.isChecked() is False
+    card = next(c for c in page._cards if c.ident == ident)
+    default_card = next(c for c in page._cards if c.ident == "default")
+    assert card.auto_check.isChecked() is False
 
-    page.auto_login_sw.setChecked(True)
+    # 选中另一个账号时勾这张卡，写的是这张卡的账号而非选中账号
+    page._select("default")
+    selected = []
+    card.clicked.connect(lambda _i: selected.append(_i))
+    card.auto_check.setChecked(True)
     assert instances.auto_login_enabled(ident) is True
     assert instances.auto_login_enabled("default") is False
+    assert selected == [], "点圆形对钩不该误触发卡片选中"
 
-    # 换选账号时开关跟着变，且不会把上一个账号的标记写错
-    page._select("default")
-    assert page.auto_login_sw.isChecked() is False
-    page._select(ident)
-    assert page.auto_login_sw.isChecked() is True
+    # refresh 重建卡片后回填到落盘状态
+    page.refresh()
+    card = next(c for c in page._cards if c.ident == ident)
+    default_card = next(c for c in page._cards if c.ident == "default")
+    assert card.auto_check.isChecked() is True
+    assert default_card.auto_check.isChecked() is False
     page.deleteLater()
 
 
-def test_settings_page_switch_writes_current_account(qapp):
+def test_settings_page_no_longer_writes_auto_login(qapp):
+    """自动登录只由账户页卡片控制，设置页回填不会碰账号标记。"""
     from rewards_assistant.core.config import Settings
     from rewards_assistant.ui.main_window import ModernMainWindow
 
+    instances.set_auto_login("default", True)
     win = ModernMainWindow(settings=Settings())
-    sw = win.settings_page.auto_login_sw
-    assert sw.isChecked() is False
-    sw.setChecked(True)
-    assert instances.auto_login_enabled("default") is True
-    # 外部改了标记后，回填要能同步，且全程阻断信号不回写
+    assert not hasattr(win.settings_page, "auto_login_sw")
+    # 外部改了标记后，设置页回填既不回写也不清空它
     instances.set_auto_login("default", False)
     win.settings_page.sync_from_settings()
-    assert sw.isChecked() is False
     assert instances.auto_login_enabled("default") is False
+    instances.set_auto_login("default", True)
+    win.settings_page.sync_from_settings()
+    assert instances.auto_login_enabled("default") is True
     win.close()
     win.deleteLater()
 

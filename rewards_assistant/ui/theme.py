@@ -251,22 +251,27 @@ QLabel#taskName {{ color: {c['text']}; font-size: 13px; font-weight: 600; }}
 QLabel#statIcon {{ background: transparent; }}
 QLabel#statValue {{ color: {c['text']}; font-size: 22px; font-weight: 700; }}
 QLabel#statLabel {{ color: {c['text_sub']}; font-size: 12px; }}
-/* 账户切换页：大圆角卡片、彩色操作键、浮起的返回键 */
+/* 账户切换页：扁平卡片、彩色操作键、细边返回键，无投影 / 无渐变 */
 QLabel#acctName {{ color: {c['text']}; background: transparent; }}
+QFrame#acctFooter {{
+    background: {c['card_alt']}; border: 1px solid {c['border']};
+    border-radius: 12px;
+}}
 /* 关于卡片：版本号一行略突出，其余说明沿用 13px 正文配色 */
 QLabel#aboutVersion {{ color: {c['text']}; font-size: 14px; font-weight: 700; }}
 /* 账户卡下方的「+」：代替原来的创建账户分页 */
 QPushButton#acctAdd {{
-    background: transparent; color: {c['primary']}; border: 1px dashed {c['border']};
-    border-radius: 14px; font-size: 20px; font-weight: 600;
+    background: {c['card_alt']}; color: {c['primary']};
+    border: 1px solid {c['border']};
+    border-radius: 12px; font-size: 20px; font-weight: 600;
 }}
 QPushButton#acctAdd:hover {{ border-color: {c['primary']}; background: {c['primary_soft']}; }}
 QLabel#acctState {{ background: transparent; }}
 /* 卡片最右侧：淡蓝 / 淡红底 + 同色文字与细边，图标与文字一眼能对上 */
 QPushButton#acctCardBtn {{
     background: {c['primary_soft']}; color: {c['primary']};
-    border: 1px solid {_rgba(c['primary'], .30)}; border-radius: 12px;
-    padding: 3px 7px; font-size: 12px; font-weight: 600; text-align: left;
+    border: 1px solid {_rgba(c['primary'], .30)}; border-radius: 16px;
+    padding: 4px 10px; font-size: 12px; font-weight: 600; text-align: left;
 }}
 QPushButton#acctCardBtn:hover {{ background: {_rgba(c['primary'], .16)}; }}
 QPushButton#acctCardBtn[kind="delete"] {{
@@ -281,17 +286,16 @@ QToolButton#acctLook {{
 }}
 QToolButton#acctLook:checked {{ border-color: {c['primary']}; }}
 QWidget#acctEditor {{ background: transparent; }}
-/* 账号设置入口沿用轻量按钮；账户页顶部返回键是浮起的大圆角块 */
+/* 账号设置入口沿用轻量按钮；账户页顶部返回键同样是扁平细边块 */
 QPushButton#acctBack {{
     background: transparent; color: {c['text_sub']}; border: 1px solid {c['border']};
     border-radius: 10px; padding: 8px; font-size: 13px;
 }}
 QPushButton#acctBack:hover {{ border-color: {c['primary']}; color: {c['primary']}; }}
 QPushButton#acctBack[hero="true"] {{
-    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 {c['card']}, stop:1 {c['card_alt']});
-    color: {c['text_sub']}; border: 1px solid {c['border']};
-    border-radius: 16px; padding: 8px 14px; font-size: 16px; font-weight: 600;
+    background: {c['card']}; color: {c['text_sub']};
+    border: 1px solid {c['border']};
+    border-radius: 10px; padding: 8px 14px; font-size: 13px; font-weight: 600;
 }}
 QPushButton#acctBack[hero="true"]:hover {{
     border-color: {c['primary']}; color: {c['primary']};

@@ -71,13 +71,19 @@ def test_clicking_account_card_text_and_inline_buttons(qapp):
     assert [b.property("kind") for b in buttons] == ["manage", "delete"]
     assert [b.text() for b in buttons] == ["管理账户", "删除账户"], \
         "两个按键带文字说明，不只靠图标"
-    row = card.layout()
-    assert row.itemAt(0).widget() is card.findChildren(QLabel)[0], \
-        "头像在最左侧"
-    actions = row.itemAt(row.count() - 1).layout()
-    assert actions is not None and actions.count() == 2, \
-        "两个操作键竖排在卡片最右侧"
-    assert all(actions.itemAt(i).widget() is b for i, b in enumerate(buttons))
+    grid = card.layout()
+    first = grid.itemAtPosition(0, 0).layout()
+    assert first is card.first_col and first.count() == 4, \
+        "首列是跨两行的等间距竖排"
+    assert first.itemAt(1).widget() is card.findChildren(QLabel)[0], \
+        "头像在首列第一项"
+    assert first.itemAt(2).widget() is card.auto_check
+    assert grid.itemAtPosition(1, 0).layout() is first
+    assert grid.itemAtPosition(0, 1).layout() is not None, "昵称 + 积分在 (0,1)"
+    assert grid.itemAtPosition(1, 1).widget().objectName() == "acctState"
+    assert [grid.itemAtPosition(r, 2).widget() for r in (0, 1)] == buttons, \
+        "两个操作键固定在末列的两行"
+    assert not hasattr(card, "divider"), "参考截图没有分隔线"
     for b in buttons:
         assert not b.testAttribute(
             Qt.WidgetAttribute.WA_TransparentForMouseEvents), b

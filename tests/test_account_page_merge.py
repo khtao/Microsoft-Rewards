@@ -129,14 +129,15 @@ def test_settings_entry_opens_account_page_and_back_restores_the_same_state(qapp
     bar = win.settings_page.findChild(QScrollArea).verticalScrollBar()
     bar.setValue(bar.maximum() // 2)
     saved_scroll = bar.value()
-    saved_switch = win.settings_page.auto_login_sw.isChecked()
+    saved_switch = win.settings_page.autostart_sw.isChecked()
+    assert not hasattr(win.settings_page, "auto_login_sw")
     win.settings_page.account_settings_btn.click()
     assert win.stack.currentWidget() is win.account_page
     assert win.account_page.back_btn.objectName() == "acctBack"
     win.account_page.back_btn.click()
     assert win.stack.currentWidget() is win.settings_page, "返回到刚才的账号设置状态"
     assert win.settings_page.findChild(QScrollArea).verticalScrollBar().value() == saved_scroll
-    assert win.settings_page.auto_login_sw.isChecked() == saved_switch
+    assert win.settings_page.autostart_sw.isChecked() == saved_switch
     win.close()
     win.deleteLater()
     theme.set_scheme("light")

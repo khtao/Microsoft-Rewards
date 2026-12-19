@@ -594,10 +594,8 @@ class SettingsPage(QWidget):
         add_row(c2, tr(lang, "messages_group"), self.messages_sw)
         self.autostart_sw = Switch(bool(v["ui_launch_at_login"]))
         add_row(c2, tr(lang, "autostart"), self.autostart_sw)
-        # 自动登录是「按账户」的标记，写在当前账号的 instance.json 里，
-        # 不属于全局设置；与开机自启并排，开机自动进入的就是这个账户。
-        self.auto_login_sw = Switch(instances.auto_login_enabled())
-        add_row(c2, tr(lang, "auto_login"), self.auto_login_sw)
+        # 自动登录是「按账户」的标记，统一在账户切换页的卡片上勾选，
+        # 不属于全局设置页，这里不再重复放一个开关。
         lay.addWidget(c2)
 
         # 03 定时运行：一个开关 + 时间胶囊（搜索轮数等已固定为默认）
@@ -740,14 +738,12 @@ class SettingsPage(QWidget):
             lambda x: b("ui_messages_mode", bool(x)))
         self.autostart_sw.toggled.connect(
             lambda x: b("ui_launch_at_login", bool(x)))
-        self.auto_login_sw.toggled.connect(
-            lambda x: instances.set_auto_login(instance_id(), bool(x)))
         self.schedule_sw.toggled.connect(
             lambda x: b("ui_schedule_enabled", bool(x)))
         self.cal_seg.changed.connect(lambda t: b("ui_calendar_view", t))
 
     def sync_from_settings(self) -> None:
-        """落盘后回填 10 个控件，全程阻断信号避免回环。
+        """落盘后回填各控件，全程阻断信号避免回环。
 
         末尾还会重建时间胶囊、默认摘要与账号列表，统一锚住滚动位置，
         不让任何一次卡内重建把视野带走。
@@ -757,7 +753,7 @@ class SettingsPage(QWidget):
         v = self.app.prefs
         widgets = [self.lang_seg, self.theme_seg, self.level_seg,
                    self.sync_seg, self.remind_sw, self.tray_sw,
-                   self.messages_sw, self.autostart_sw, self.auto_login_sw,
+                   self.messages_sw, self.autostart_sw,
                    self.schedule_sw, self.cal_seg]
         for w in widgets:
             w.blockSignals(True)
@@ -770,7 +766,6 @@ class SettingsPage(QWidget):
             self.tray_sw.setChecked(bool(v["ui_tray_mode"]))
             self.messages_sw.setChecked(bool(v["ui_messages_mode"]))
             self.autostart_sw.setChecked(bool(v["ui_launch_at_login"]))
-            self.auto_login_sw.setChecked(instances.auto_login_enabled())
             self.schedule_sw.setChecked(bool(v["ui_schedule_enabled"]))
             self.cal_seg.set_value(v["ui_calendar_view"])
         finally:
@@ -1087,7 +1082,8 @@ class ModernMainWindow(QWidget):
         self.sync_claim_state()
         self.setStyleSheet(theme.stylesheet())
         self.settings_page.sync_placeholder_color()
-        # 对齐插件版 .enter：逐项淡入、依次错开（动画恒定开启）
+        # 对齐插件版 .enter：逐项淡入、依次错开（动画恒定开启）。
+        # 语言 / 主题切换重建整栈后，当前页（含账户页）同样按顺序淡入。
         effects.stagger_enter(self.stack.currentWidget().enter_widgets())
 
     def show_settings(self) -> None:
@@ -1110,6 +1106,7 @@ class ModernMainWindow(QWidget):
             self._account_return = current
         self.account_page.refresh()
         self.stack.setCurrentWidget(self.account_page)
+        # 扁平化页面靠元素依次出现建立层次，不做整页滑入 / 整体淡入。
         effects.stagger_enter(self.account_page.enter_widgets())
 
     def _back_from_accounts(self) -> None:
@@ -1504,15 +1501,21 @@ class ModernMainWindow(QWidget):
             theme.set_scheme(theme.resolve_theme(value))
             self.rebuild_ui()
             self.refresh()
-            effects.fade_in(self)   # 对齐 View Transition
+            self._fade_after_rebuild()   # 对齐 View Transition
         elif key == "ui_language":
             self.lang = resolve_language(value)
             self.rebuild_ui()
             self.refresh()
-            effects.fade_in(self)
+            self._fade_after_rebuild()
         elif key == "ui_calendar_view":
             self.refresh_calendar()
         self.settings_page.sync_from_settings()
+
+    def _fade_after_rebuild(self) -> None:
+        """主题 / 语言切换后的整页淡入；账户页走逐项淡入，不叠加。"""
+        if self.stack.currentWidget() is self.account_page:
+            return
+        effects.fade_in(self)
 
     def add_schedule_time(self) -> None:
         """点一次 +：填了时间按填的来，留空从已有最大时间 +30 分钟。"""

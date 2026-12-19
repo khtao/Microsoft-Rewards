@@ -64,10 +64,10 @@ def test_delete_account_button_only_on_current_environment_row(monkeypatch, tmp_
                 out.extend(widgets_of(item.layout()))
         return out
 
-    app = QApplication.instance() or QApplication([])
+    QApplication.instance() or QApplication([])
     w = ModernMainWindow(settings=Settings())
     p = w.settings_page
-    # 每个账号一个外层布局：名称/按钮行；自动登录改为按账号的独立开关
+    # 每个账号一个外层布局：名称/按钮行；自动登录统一由账户切换页卡片控制
     layouts = [p.env_rows.itemAt(i).layout()
                for i in range(p.env_rows.count())]
     assert len(layouts) == 2

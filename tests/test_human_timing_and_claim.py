@@ -13,14 +13,12 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
-import pytest
 
 from PySide6.QtCore import QEvent, QPointF, Qt
 from PySide6.QtGui import QEnterEvent
 from PySide6.QtWidgets import QApplication
 
 from rewards_assistant.runtime import app as app_mod
-from rewards_assistant.automation import claim
 from rewards_assistant.automation.timing import jitter, ms_text, sleep_jitter
 from rewards_assistant.ui import theme, viewmodel as vm
 from rewards_assistant.ui.widgets import StatCard, StatusChip
