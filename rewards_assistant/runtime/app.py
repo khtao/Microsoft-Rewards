@@ -265,19 +265,38 @@ class Application(QObject):
             "labels_version", 2, self.store.retranslate_names,
             "已把 {n} 条历史任务名刷新为中文", "任务名刷新失败")
 
+    @staticmethod
+    def _send_ipc(socket, payload: bytes) -> None:
+        socket.write(payload)
+        socket.flush()
+        socket.waitForBytesWritten(300)
+        socket.disconnectFromServer()
+
     def _already_running(self) -> bool:
-        """单实例：已有进程在跑就把它的窗口唤出来。"""
+        """单实例：已有进程在跑就发消息，由它弹窗 / 切页。"""
         key = single_instance_key()
+        payload = (b"picker" if self.start_picker else
+                   (b"home" if self.start_enter else b"show"))
         socket = QLocalSocket()
         socket.connectToServer(key)
         if socket.waitForConnected(300):
-            payload = (b"picker" if self.start_picker else
-                       (b"home" if self.start_enter else b"show"))
-            socket.write(payload)
-            socket.flush()
-            socket.waitForBytesWritten(300)
-            socket.disconnectFromServer()
+            self._send_ipc(socket, payload)
             return True
+        # 再启动类入口：启动器按 running_pid 挑的账号可能已没有 IPC server
+        # （进程休眠 / pid 残留被复用），逐一试其它账号的通道。否则本进程
+        # 会退化成「又开一个完整主窗口」，独立入口页就永远弹不出来。
+        if self.start_picker:
+            from rewards_assistant.core import instances
+
+            for entry in instances.account_summaries():
+                alt = single_instance_key(str(entry["id"]))
+                if alt == key:
+                    continue
+                probe = QLocalSocket()
+                probe.connectToServer(alt)
+                if probe.waitForConnected(150):
+                    self._send_ipc(probe, b"picker")
+                    return True
         QLocalServer.removeServer(key)
         self.server = QLocalServer(self)
         self.server.newConnection.connect(self._on_new_connection)

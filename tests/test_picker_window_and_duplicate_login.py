@@ -305,3 +305,39 @@ def test_picker_uses_shared_window_size_source():
     assert "page.setFixedSize(theme.WINDOW_W, theme.WINDOW_H)" in APP_SRC
     assert "setMinimumHeight(480)" not in APP_SRC
     assert 'page.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, False)' in APP_SRC
+
+
+# ---------------------------------------------------------------- 唤起链路兜底
+
+def test_picker_ipc_payload_and_fallback_keys(monkeypatch):
+    """首选 key 连不上时（判活失准），逐一试其它账号的 IPC 通道。"""
+    from rewards_assistant.core import instances as _instances
+
+    calls, connected, sent = [], [], []
+
+    class _Socket:
+        def __init__(self):
+            calls.append([])
+        def connectToServer(self, key): calls[-1].append(key)
+        def waitForConnected(self, ms):
+            ok = len(calls) >= 2   # 第一次（本账号）失败，第二次成功
+            connected.append(ok)
+            return ok
+        def write(self, data): sent.append(bytes(data))
+        def flush(self): pass
+        def waitForBytesWritten(self, ms): return True
+        def disconnectFromServer(self): pass
+
+    monkeypatch.setattr(app_mod, "QLocalSocket", _Socket)
+    monkeypatch.setattr(app_mod, "QLocalServer",
+                        SimpleNamespace(removeServer=lambda key: None))
+    monkeypatch.setattr(_instances, "account_summaries",
+                        lambda: [{"id": "default"}, {"id": "acct-2"}])
+
+    ctl = _controller()
+    ctl.start_picker = True
+    assert ctl._already_running() is True
+    assert calls[0] == [app_mod.single_instance_key()]
+    assert calls[1] == [app_mod.single_instance_key("acct-2")]
+    assert sent == [b"picker"], "兜底通道也发 picker，绝不退化成 show"
+    assert "def _send_ipc" in APP_SRC

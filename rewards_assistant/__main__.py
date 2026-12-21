@@ -96,7 +96,10 @@ def main(argv=None) -> int:
             continue
         # 旧版快捷方式可能仍带这些参数：忽略即可。现在自动登录按账号存
         # instance.json，由启动器 / 开机自启命令统一转成 --enter。
-        if arg in ("--auto-login", "--show-login", "--picker"):
+        # 注意：``--picker`` 不是旧参数，是启动器 spawn 传给 app 的内部
+        # 指令（再启动类入口弹独立账号入口页），必须保留在 rest 里交给
+        # app_main；丢掉它就会退化成普通的 "show" 唤起，入口页永远弹不出来。
+        if arg in ("--auto-login", "--show-login"):
             i += 1
             continue
         rest.append(arg)

@@ -233,3 +233,48 @@ def test_picker_ipc_never_touches_existing_window():
     app._handle_ipc(fake, conn(b"show"))
     assert shown == ["show", "show"]
     assert picked == ["picker", "picker"]
+
+
+# ---------------------------------------------------------------- 入口页唤起链路
+
+def test_entry_keeps_picker_flag_for_app_main(monkeypatch):
+    """``--picker`` 必须透传给 app_main：被参数解析吞掉就退化成普通唤起。"""
+    from rewards_assistant import __main__ as entry
+    from rewards_assistant.runtime import app as app_mod
+
+    seen = []
+    monkeypatch.setattr(app_mod, "main", lambda argv: seen.append(argv) or 0)
+    monkeypatch.setattr(bootstrap, "migrate_layout", lambda: None)
+    monkeypatch.setattr(instances, "ensure_current_meta", lambda: None)
+    monkeypatch.setattr("rewards_assistant.core.config.set_instance_id",
+                        lambda raw: raw)
+    import rewards_assistant.core.state as state
+    monkeypatch.setattr(state, "ensure", lambda: None)
+    monkeypatch.setattr(state, "migrate_legacy", lambda: None)
+
+    assert entry.main(["prog", "--instance", "acct-2", "--picker"]) == 0
+    assert seen and "--picker" in seen[0], \
+        "--picker 丢了，独立入口页永远弹不出来"
+    assert "--instance" not in seen[0]
+    # 旧版参数仍然被丢弃，不影响新链路
+    assert "--auto-login" not in seen[0] and "--show-login" not in seen[0]
+
+
+def test_picker_payload_reaches_show_picker():
+    """完整报文链路：start_picker → "picker" → _handle_ipc → show_picker。"""
+    import rewards_assistant.runtime.app as app_mod
+
+    ctl = app_mod.Application(["prog", "--picker"])
+    assert ctl.start_picker is True
+    src = _src("rewards_assistant/__main__.py")
+    assert 'if arg in ("--auto-login", "--show-login"):' in src
+    assert '"--picker"' not in src.split("if arg in (")[1].split(")")[0]
+
+    popped = []
+    fake = SimpleNamespace(show_picker=lambda: popped.append(True))
+    conn = SimpleNamespace(readAll=lambda: b"picker",
+                           deleteLater=lambda: None,
+                           disconnected=SimpleNamespace(
+                               connect=lambda fn: None))
+    app_mod.Application._handle_ipc(fake, conn)
+    assert popped == [True]
