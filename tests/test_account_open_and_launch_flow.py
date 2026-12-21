@@ -6,8 +6,8 @@
 * 从运行中账户进入账户设置页：选当前账号直接返回；选运行中的别的账号
   弹出那个窗口且不关闭当前窗口；选未运行的账号另起进程也不关当前窗口；
 * 无运行中账号时，有自动登录账号就自动进入，否则显示账户设置页；
-* 有运行中账号时，本次打开的界面带 ``--accounts`` 直达账户设置页面
-  （IPC 的 "accounts" 消息让已有窗口切页，新进程首屏本来就是账户页）。
+* 有运行中账号时，本次打开带 ``--picker`` 弹出独立的账号入口页
+  （IPC 的 "picker" 消息不动已有窗口的页面栈）。
 """
 from __future__ import annotations
 
@@ -153,7 +153,7 @@ def test_cold_start_without_running_accounts():
     # 没有自动登录账号 → 首个账号显示账户设置页（首屏）
     plan = bootstrap.plan(None, running=False)
     assert plan["spawn"] == ["default"]
-    assert plan["enter"] is False and not plan.get("accounts", False)
+    assert plan["enter"] is False and not plan.get("picker", False)
 
     other = instances.create_instance("工作账号", "zh")
     ident = str(other["id"])
@@ -161,68 +161,75 @@ def test_cold_start_without_running_accounts():
     plan = bootstrap.plan(None, running=False)
     assert plan["spawn"] == [ident] and plan["enter"] is True, \
         "有自动登录账号时自动进入该账号"
-    assert not plan.get("accounts", False)
+    assert not plan.get("picker", False)
 
 
-def test_cold_start_with_running_account_opens_account_settings():
+def test_cold_start_with_running_account_opens_picker():
     other = instances.create_instance("工作账号", "zh")
     ident = str(other["id"])
-    instances.set_auto_login(ident, True)   # 自动登录也不能抢在账户设置页前面
+    instances.set_auto_login(ident, True)   # 自动登录也不能抢在入口页前面
     instances.mark_running(ident, pid=os.getpid())
     plan = bootstrap.plan(None, running=True)
     assert plan["spawn"] == [ident]
-    assert plan["enter"] is False and plan["accounts"] is True
+    assert plan["enter"] is False and plan["picker"] is True
+    assert not plan.get("accounts", False)
 
 
-def test_spawn_passes_accounts_flag(monkeypatch):
+def test_spawn_passes_picker_flag(monkeypatch):
     calls = []
     monkeypatch.setattr(bootstrap.subprocess, "Popen",
                         lambda cmd, **kw: calls.append(cmd) or object())
-    assert bootstrap.spawn("acct-2", accounts=True) is True
-    assert calls[0][-3:] == ["--instance", "acct-2", "--accounts"]
-    assert bootstrap.spawn("acct-2", enter=True, accounts=True) is True
+    assert bootstrap.spawn("acct-2", picker=True) is True
+    assert calls[0][-3:] == ["--instance", "acct-2", "--picker"]
+    assert bootstrap.spawn("acct-2", enter=True, picker=True) is True
     assert calls[1][-3:] == ["--instance", "acct-2", "--enter"], \
-        "enter 优先，--accounts 与 --enter 互斥"
+        "enter 优先，--picker 与 --enter 互斥"
 
 
-def test_entry_forwards_accounts_flag(monkeypatch):
+def test_entry_forwards_picker_flag(monkeypatch):
     from rewards_assistant import __main__ as entry
 
     calls = []
     monkeypatch.setattr(bootstrap, "plan", lambda _: {
         "mode": "launcher", "spawn": ["acct-2"], "enter": False,
-        "accounts": True})
+        "picker": True})
     monkeypatch.setattr(
         bootstrap, "spawn",
-        lambda ident, enter=False, accounts=False:
-        calls.append((ident, enter, accounts)) or True)
+        lambda ident, enter=False, picker=False:
+        calls.append((ident, enter, picker)) or True)
     assert entry.main(["prog"]) == 0
     assert calls == [("acct-2", False, True)]
 
 
-def test_accounts_ipc_switches_existing_window_to_account_page():
+def test_picker_ipc_never_touches_existing_window():
     import rewards_assistant.runtime.app as app_mod
 
     app = app_mod.Application
     src = _src("rewards_assistant/runtime/app.py")
-    assert 'self.start_accounts = "--accounts" in argv' in src
+    assert 'self.start_picker = ("--picker" in argv or "--accounts" in argv)' in src
     assert '"--accounts")]' in src, "内部参数不交给 Qt 解析"
-    assert 'payload = (b"accounts" if self.start_accounts else' in src
+    assert 'payload = (b"picker" if self.start_picker else' in src
 
-    shown, pages = [], []
+    picked, shown, pages, home = [], [], [], []
     fake = SimpleNamespace(
-        window=SimpleNamespace(show_accounts=lambda: pages.append("accounts")),
+        window=SimpleNamespace(show_accounts=lambda: pages.append("accounts"),
+                               show_home=lambda: home.append("home")),
+        show_picker=lambda: picked.append("picker"),
         show_window=lambda: shown.append("show"))
-    conn = SimpleNamespace(readAll=lambda: b"accounts",
-                           deleteLater=lambda: None,
-                           disconnected=SimpleNamespace(
-                               connect=lambda fn: None))
-    app._handle_ipc(fake, conn)
-    assert shown == ["show"] and pages == ["accounts"]
 
-    home = []
-    fake.window.show_home = lambda: home.append("home")
-    app._handle_ipc(fake, SimpleNamespace(
-        readAll=lambda: b"home", deleteLater=lambda: None,
-        disconnected=SimpleNamespace(connect=lambda fn: None)))
-    assert home == ["home"] and pages == ["accounts"]
+    def conn(data):
+        return SimpleNamespace(readAll=lambda: data, deleteLater=lambda: None,
+                               disconnected=SimpleNamespace(
+                                   connect=lambda fn: None))
+
+    app._handle_ipc(fake, conn(b"picker"))
+    app._handle_ipc(fake, conn(b"accounts"))       # 旧报文按同义兼容
+    assert picked == ["picker", "picker"]
+    assert shown == [] and pages == [] and home == [], \
+        "已有窗口既不切页也不被唤起"
+
+    app._handle_ipc(fake, conn(b"home"))
+    assert shown == ["show"] and home == ["home"]
+    app._handle_ipc(fake, conn(b"show"))
+    assert shown == ["show", "show"]
+    assert picked == ["picker", "picker"]

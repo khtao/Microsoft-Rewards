@@ -2,10 +2,16 @@
 """截图配色：浅灰蓝底 + 白色圆角卡 + 亮蓝主按钮；附深色主题。
 
 纯字符串模块，不 import Qt，方便离线单测。自绘组件通过 ``current()`` 取色。
+另外集中定义窗口默认尺寸，主窗口与独立账号入口页共用，避免两处漂移。
 """
 from __future__ import annotations
 
 from typing import Dict
+
+# 固定 392×760 的正常窗口尺寸：窗口管理器收到 min==max 的尺寸约束后
+# 不再提供最大化动作；392 与浏览器插件版 popup 的视觉宽度一致。
+WINDOW_W = 392
+WINDOW_H = 760
 
 LIGHT: Dict[str, str] = {
     "window": "#f2f5fa",

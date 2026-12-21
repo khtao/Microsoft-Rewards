@@ -5,7 +5,9 @@
 卡、品牌图标、大标题和段落说明：顶部是「返回」与账号计数，紧接着就是账号
 卡片列表底部是「+」与「打开」两个分开、同款式的按键（同一行、同高、
 同一套蓝底白字 QSS，「打开」只用文字不带图标）。顶部「‹」返回键与积分日历左侧翻页键同款
-（30×26 的 calNavBtn 符号键），不随语言切换文案。当前账号的昵称显示为
+（30×26 的 calNavBtn 符号键），不随语言切换文案。独立入口页
+（``standalone=True``）没有上级页面可返回，不创建返回键，顶部只有账号计数。
+当前账号的昵称显示为
 绿色、昵称前有绿色呼吸圆点标识，其它账号昵称与圆点位都保持默认。
 账号卡是 3 列 × 2 行统一网格（无分隔线）：
 首列跨两行放 48px 头像、15px 圆形对钩与「自动登录」，三者水平居中、
@@ -101,6 +103,9 @@ ACCOUNT_I18N = {
         "delete_cancelled": "已取消删除账户",
         "updated": "账户资料已更新",
         "created": "账户已创建，点「打开」进入",
+        "dup_title": "该账号已登录",
+        "dup_body": "「{label}」已登录，不能重复打开。\n是否切换到它已经打开的窗口？",
+        "dup_switch": "切换到它的窗口", "dup_cancel": "留在本页",
     },
     "en": {
         "count": "{n} accounts",
@@ -123,6 +128,10 @@ ACCOUNT_I18N = {
         "delete_cancelled": "Deletion cancelled",
         "updated": "Account updated",
         "created": "Account created. Click \"Open\" to enter.",
+        "dup_title": "Account already signed in",
+        "dup_body": "\"{label}\" is already signed in and cannot be opened "
+                    "again.\nSwitch to its existing window?",
+        "dup_switch": "Switch to its window", "dup_cancel": "Stay here",
     },
 }
 
@@ -672,16 +681,21 @@ class InlineAccountEditor(QWidget):
 
 
 class AccountPage(QWidget):
-    """账户切换：主窗口页面栈第一屏，单页完成选择与新建。"""
+    """账户切换：主窗口页面栈第一屏，单页完成选择与新建。
+
+    ``standalone`` 用于「再启动类入口」弹出的独立账号入口页：没有上级页面
+    可返回，因此不创建返回键，入场清单里也不含它。
+    """
 
     account_entered = Signal(str)
     account_created = Signal(str)
     account_delete_requested = Signal(str)
     back_requested = Signal()
 
-    def __init__(self, window=None, parent=None) -> None:
+    def __init__(self, window=None, parent=None, standalone: bool = False) -> None:
         super().__init__(parent)
         self.window = window
+        self.standalone = bool(standalone)
         self.lang = "en" if getattr(window, "lang", "zh") == "en" else "zh"
         self._pal = theme.current()
         self._selected: Optional[str] = None
@@ -695,13 +709,15 @@ class AccountPage(QWidget):
 
         top = QHBoxLayout()
         top.setSpacing(8)
-        # 与「积分日历」的左侧翻页键同款：符号、30×26、calNavBtn 样式；
-        # 不随语言切换文案，也没有投影 / 渐变 / hero 大圆角块。
-        self.back_btn = QPushButton("‹")
-        self.back_btn.setObjectName("calNavBtn")
-        self.back_btn.setFixedSize(30, 26)
-        self.back_btn.clicked.connect(self.back_requested.emit)
-        top.addWidget(self.back_btn)
+        if not self.standalone:
+            # 与「积分日历」的左侧翻页键同款：符号、30×26、calNavBtn 样式；
+            # 不随语言切换文案，也没有投影 / 渐变 / hero 大圆角块。
+            # 独立入口页没有上级页面，压根不创建这个键。
+            self.back_btn = QPushButton("‹")
+            self.back_btn.setObjectName("calNavBtn")
+            self.back_btn.setFixedSize(30, 26)
+            self.back_btn.clicked.connect(self.back_requested.emit)
+            top.addWidget(self.back_btn)
         top.addStretch(1)
         # 右侧只放一个轻量的账号计数，不放任何语言 / 设置类按键：
         # 语言由设置页的 ui_language 统一控制。
@@ -864,8 +880,9 @@ class AccountPage(QWidget):
         顺序与视觉阅读顺序一致；``effects.stagger_enter`` 按 85ms 错开
         逐项淡入，整页不再做滑入 / 整体淡入，层次感来自先后出现。
         """
-        return [self.back_btn, self.count_label, *self._cards,
-                self.add_btn, self.enter_btn, self.status]
+        head = ([self.count_label] if self.standalone
+                else [self.back_btn, self.count_label])
+        return [*head, *self._cards, self.add_btn, self.enter_btn, self.status]
 
     # ------------------------------------------------------------ 动作
     def _on_enter(self) -> None:

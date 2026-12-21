@@ -12,13 +12,15 @@
 
 从系统 dash / 桌面图标启动时：
 
-* 已有账号在运行 → 带 ``--accounts`` 起同一个账号的进程，经单实例 IPC
-  把这次打开的界面直接切到账户设置页面，不停在原来的页面；
+* 已有账号在运行 → 带 ``--picker`` 起同一个账号的进程，经单实例 IPC
+  弹出一个独立的账号入口页；已在运行的窗口原地不动、不切页；
 * 没有任何账号在运行且勾了 ``auto_login`` → 起这些账号并自动进入；
 * 否则 → 起一个账号的进程，显示账户选择页。
 
 主窗口首屏就是账户选择页（与主页、设置页同一个页面栈），不再有独立的
-登录页进程；账号存在即可进入。勾了 ``auto_login`` 的账号例外：下次启动
+登录页进程；账号存在即可进入。已登录后再点图标时弹出的账号入口页是
+**同进程的第二个顶层窗口**，由 IPC 的 ``picker`` 消息触发，原窗口不切页。
+勾了 ``auto_login`` 的账号例外：下次启动
 （含开机自启）直接进它自己的主页，不再要求用户再选一次账户；多个账号
 都勾了就各自开一个独立窗口。
 """
@@ -348,8 +350,9 @@ def plan(explicit: str | None = None, running: bool | None = None) -> dict:
     """决定本次启动要做什么。
 
     * 显式 ``--instance``：不参与启动器，由调用方直接固定该账号；
-    * 已有账号在运行 → 起同一个账号的进程，带 ``--accounts`` 让这次打开
-      的界面直接进入账户设置页面，而不是唤醒后停在原页面；
+    * 已有账号在运行 → 起同一个账号的进程，带 ``--picker`` 让这次打开
+      弹出独立的账号入口页（像 QQ 的开始菜单 / 桌面快捷方式），不碰
+      已运行窗口的现场；
     * 否则若有账号勾了 ``auto_login`` → 起这些账号，并带 ``--enter`` 让它们
       自动进入自己的主页，不再把账户选择页又显示一遍；
     * 否则 → 起首个账号的进程，显示账户选择页（账号之间无默认/特权之分）。
@@ -369,7 +372,7 @@ def plan(explicit: str | None = None, running: bool | None = None) -> dict:
         if not target:
             target = accounts[0]["id"] if accounts else DEFAULT_INSTANCE
         return {"mode": "launcher", "spawn": [target], "enter": False,
-                "accounts": True}
+                "picker": True}
 
     auto = [a["id"] for a in accounts if a["auto_login"]]
     if auto:
@@ -380,12 +383,11 @@ def plan(explicit: str | None = None, running: bool | None = None) -> dict:
     return {"mode": "launcher", "spawn": [target], "enter": False}
 
 
-def spawn(ident: str, enter: bool = False, accounts: bool = False) -> bool:
+def spawn(ident: str, enter: bool = False, picker: bool = False) -> bool:
     """拉起一个绑定该账号的进程。
 
-    ``enter`` 让它跳过账户选择页直接进主页；``accounts`` 让本次打开的界面
-    直接落在账户设置页面（同账号已运行时经 IPC 切页）。两者互斥，``enter``
-    优先。
+    ``enter`` 让它跳过账户选择页直接进主页；``picker`` 让同账号已运行
+    时经 IPC 弹出独立的账号入口页，不动原窗口。两者互斥，``enter`` 优先。
     """
     if getattr(sys, "frozen", False):
         cmd = [sys.executable, "--instance", ident]
@@ -393,8 +395,8 @@ def spawn(ident: str, enter: bool = False, accounts: bool = False) -> bool:
         cmd = [sys.executable, "-m", "rewards_assistant", "--instance", ident]
     if enter:
         cmd.append("--enter")
-    elif accounts:
-        cmd.append("--accounts")
+    elif picker:
+        cmd.append("--picker")
     kwargs = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                   stderr=subprocess.DEVNULL, close_fds=True)
     if sys.platform == "win32":

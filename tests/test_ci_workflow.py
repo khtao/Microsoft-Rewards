@@ -127,7 +127,7 @@ def test_ci_verifies_release_name_carries_version_and_arch():
     assert pattern in yml
     assert "deb is missing X-Processor-Requirement" in yml
     assert "DMG name must carry version + CPU arch" in yml
-    # 版本段与 config.APP_VERSION 联动，避免升到三段版本号后 CI 再次误判
+    # 版本段与 config.APP_VERSION 联动，避免升到多段版本号后 CI 再次误判
     assert "$expected = python -c" in yml and "APP_VERSION" in yml
     assert "$version -ne $expected" in yml
 

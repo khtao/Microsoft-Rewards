@@ -943,9 +943,8 @@ class ModernMainWindow(QWidget):
         self.setWindowFlag(Qt.WindowType.WindowMinimizeButtonHint, True)
         # 固定 392×760 的正常窗口尺寸：窗口管理器收到 min==max 的尺寸约束后
         # 不再提供最大化动作，Ubuntu 下双击标题栏也不会「变大又马上缩回」。
-        # 392 与浏览器插件版 popup 的视觉宽度一致（高 DPI 由系统统一缩放）。
-        self.setFixedWidth(392)
-        self.setFixedHeight(760)
+        # 尺寸常量在 theme 里与独立账号入口页共用（高 DPI 由系统统一缩放）。
+        self.setFixedSize(theme.WINDOW_W, theme.WINDOW_H)
         self._restoring_normal = False
 
         # ---- 经典控制器要求的窗口接口（逐字沿用约定的类与信号） ----

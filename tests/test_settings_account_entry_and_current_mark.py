@@ -251,17 +251,17 @@ def test_open_button_is_plain_text_without_any_icon(qapp):
     page.deleteLater()
 
 
-def test_version_is_2_6_7_across_packaging():
+def test_version_is_3_0_across_packaging():
     """版本号单一真源：源码常量、spec、Inno、校验脚本、构建默认值全一致。"""
     from rewards_assistant.core.config import APP_VERSION
 
-    assert APP_VERSION == "2.6.7"
-    assert "APP_VERSION = '2.6.7'" in _src("MSRewardsAssistant.spec")
-    assert '#define MyAppVersion "2.6.7"' in _src("installer/setup.iss")
-    assert '#define MyOutputBaseFilename "MSRewardsAssistant_2.6.7_x64_Setup"' \
+    assert APP_VERSION == "3.0"
+    assert "APP_VERSION = '3.0'" in _src("MSRewardsAssistant.spec")
+    assert '#define MyAppVersion "3.0"' in _src("installer/setup.iss")
+    assert '#define MyOutputBaseFilename "MSRewardsAssistant_3.0_x64_Setup"' \
         in _src("installer/setup.iss")
-    assert "$VersionExpected = '2.6.7'" in _src("installer/verify_setup.ps1")
-    assert 'set "VER=2.6.7"' in _src("installer/build_inno.bat")
-    assert "MSRewardsAssistant_2.6.7_x64_Setup.exe" in _src(
+    assert "$VersionExpected = '3.0'" in _src("installer/verify_setup.ps1")
+    assert 'set "VER=3.0"' in _src("installer/build_inno.bat")
+    assert "MSRewardsAssistant_3.0_x64_Setup.exe" in _src(
         "installer/build_inno.bat")
-    assert "2.6.6" not in _src("rewards_assistant/core/config.py")
+    assert "2.6.7" not in _src("rewards_assistant/core/config.py")

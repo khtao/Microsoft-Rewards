@@ -575,7 +575,8 @@ def test_account_and_settings_pages_drop_verbose_captions():
     assert "compact=True" in win, "设置页默认摘要须用紧凑文案"
     assert "WindowMaximizeButtonHint" in win, "无效的最大化按钮须移除"
     assert "setWindowFlag(Qt.WindowType.WindowCloseButtonHint, True)" in win
-    assert "setFixedHeight(760)" in win, "固定尺寸从 WM 层面禁用最大化"
+    assert "self.setFixedSize(theme.WINDOW_W, theme.WINDOW_H)" in win, \
+        "固定尺寸从 WM 层面禁用最大化"
 
 
 def test_gear_icon_is_a_standard_toothed_outline():

@@ -133,7 +133,7 @@ def test_exe_icon_is_embedded_in_spec():
 def test_main_window_width_is_fixed_and_status_wraps():
     mw = (ROOT / "rewards_assistant" / "ui" / "main_window.py").read_text(encoding="utf-8")
     widgets = (ROOT / "rewards_assistant" / "ui" / "widgets.py").read_text(encoding="utf-8")
-    assert "setFixedWidth(392)" in mw
+    assert "self.setFixedSize(theme.WINDOW_W, theme.WINDOW_H)" in mw
     assert "QEvent.Type.WindowStateChange" in mw
     assert "browser_error_hint" in mw
     assert "self._label.setWordWrap(False)" in widgets

@@ -78,14 +78,18 @@ class Application(QObject):
         # 账户选择页已经替用户选好了账号：这个进程直接进主页，
         # 不再把账户选择页又显示一遍。
         self.start_enter = "--enter" in argv
-        # 从 dash / 桌面图标再打开、且已有账号在运行：界面直接落到账户设置页
-        self.start_accounts = "--accounts" in argv
+        # 从开始菜单 / 桌面快捷方式 / dash 再打开、且已有账号在运行：
+        # 只弹一个独立的账号入口页，不动已运行窗口的现场。
+        # ``--accounts`` 是 2.6.7 早期的内部参数，按同义兼容。
+        self.start_picker = ("--picker" in argv or "--accounts" in argv)
         self.settings = Settings()
         self.store = Store()
         self._sleep_day = str(self.settings.get("sleep_until_day", "") or "")
         self._pending_sleep = False
         self.notifier: Optional[Notifier] = None
         self.window: Optional["ModernMainWindow"] = None
+        # 再启动类入口弹出的独立账号入口页；不加入主窗口页面栈
+        self._picker = None
         self.tray: Optional[QSystemTrayIcon] = None
         # run() 里才会设为真正的 QApplication；提前关闭窗口时 quit() 也能安全兜底。
         self.app: Optional[QApplication] = None
@@ -128,10 +132,11 @@ class Application(QObject):
     # ------------------------------------------------------------------ 启动
 
     def run(self) -> int:
-        # --enter / --minimized 是本应用内部参数，已在 __init__ 里读走，
-        # 不再交给 Qt 解析（Qt 只关心 -style / -platform 这类自己的选项）。
+        # --enter / --minimized / --picker 是本应用内部参数，已在 __init__
+        # 里读走，不再交给 Qt 解析（Qt 只关心 -style / -platform 这类）。
         qt_argv = [a for a in self.argv
-                   if a not in ("--enter", "--minimized", "--accounts")]
+                   if a not in ("--enter", "--minimized", "--picker",
+                                "--accounts")]
         app = QApplication(qt_argv)
         app.setApplicationName(APP_TITLE)
         # X11 下用此 desktop id 把运行中的窗口绑定到启动器/任务栏图标。
@@ -266,7 +271,7 @@ class Application(QObject):
         socket = QLocalSocket()
         socket.connectToServer(key)
         if socket.waitForConnected(300):
-            payload = (b"accounts" if self.start_accounts else
+            payload = (b"picker" if self.start_picker else
                        (b"home" if self.start_enter else b"show"))
             socket.write(payload)
             socket.flush()
@@ -288,10 +293,11 @@ class Application(QObject):
     def _handle_ipc(self, conn) -> None:
         data = bytes(conn.readAll()).decode("utf-8", "ignore")
         conn.disconnected.connect(conn.deleteLater)
-        if "accounts" in data:
-            self.show_window()
-            if self.window is not None:
-                self.window.show_accounts()
+        # 再启动类入口：弹独立账号入口页；``accounts`` 是旧报文别名。
+        # 特意不调用 show_window / show_accounts / show_home，已运行
+        # 窗口的页面栈与滚动位置完全不动。
+        if "picker" in data or "accounts" in data:
+            self.show_picker()
         elif "home" in data:
             self.show_window()
             if self.window is not None:
@@ -300,6 +306,117 @@ class Application(QObject):
             self.show_window()
         elif "quit" in data:
             self.quit()
+
+    # -------------------------------------------------- 再启动类入口（QQ 式）
+
+    def show_picker(self) -> None:
+        """弹出独立的账号入口页，已运行窗口的现场一律不动。
+
+        对应 QQ 的「开始菜单 / 桌面快捷方式 / dock 再启动」：已有会话在跑时
+        屏幕上多一个账号入口页，而不是把原窗口切到账户设置页。入口页是本
+        进程里的第二个顶层窗口，不加入主窗口页面栈，因此休眠期（window 为
+        None、托盘隐藏）点击图标同样有可见反馈。
+        """
+        from rewards_assistant.ui import theme
+        from rewards_assistant.ui.account_page import AccountPage
+        from rewards_assistant.ui.viewmodel import resolve_language
+
+        if self._picker is not None:
+            self._picker.refresh()
+            self._picker.show()
+            self._picker.raise_()
+            self._picker.activateWindow()
+            return
+        # 独立入口页没有上级页面可返回：不创建返回键。
+        page = AccountPage(standalone=True)
+        page.set_language(resolve_language(
+            str(self.settings.get("ui_language", "") or "")))
+        page.setWindowTitle(APP_TITLE)
+        page.setWindowIcon(app_icon())
+        # 与主窗口完全相同的默认长宽：固定 392×760，不留独立的最小高度；
+        # 同样关掉最大化动作，避免 Linux 下双击标题栏「变大又缩回」。
+        page.setFixedSize(theme.WINDOW_W, theme.WINDOW_H)
+        page.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, False)
+        page.setStyleSheet(theme.stylesheet())
+        page.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        page.account_entered.connect(self._on_picker_enter)
+        page.account_created.connect(
+            lambda ident: self._log(
+                f"已创建账户：{instance_label(ident)}，等待进入账户"))
+        page.account_delete_requested.connect(self._on_picker_delete)
+        page.destroyed.connect(self._on_picker_destroyed)
+        self._picker = page
+        page.show()
+        page.raise_()
+        page.activateWindow()
+
+    def _on_picker_destroyed(self, *_args) -> None:
+        self._picker = None
+
+    def _close_picker(self) -> None:
+        if self._picker is not None:
+            self._picker.close()
+
+    def _on_picker_delete(self, ident: str) -> None:
+        """入口页内删除：能交给主窗口就复用它的清理，休眠期才走数据层。"""
+        from rewards_assistant.core import instances
+
+        if self.window is not None:
+            self.window.delete_instance(ident, confirmed=True)
+        else:
+            try:
+                instances.delete_instance(ident)
+            except (OSError, ValueError) as exc:
+                self._log(f"删除账号失败：{exc}")
+        if self._picker is not None:
+            self._picker.refresh()
+
+    def _ask_duplicate_login(self, label: str) -> bool:
+        """「该账号已登录、不能重复登录」的可感知提示，附切换旁路。"""
+        from rewards_assistant.ui.account_page import ACCOUNT_I18N
+        from rewards_assistant.ui.viewmodel import resolve_language
+
+        lang = resolve_language(str(self.settings.get("ui_language", "") or ""))
+        t = ACCOUNT_I18N["en" if lang == "en" else "zh"]
+        box = QMessageBox(self._picker)
+        box.setIcon(QMessageBox.Icon.Information)
+        box.setWindowTitle(t["dup_title"])
+        box.setText(t["dup_body"].format(label=label))
+        switch = box.addButton(t["dup_switch"],
+                               QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(t["dup_cancel"], QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        return box.clickedButton() is switch
+
+    def _switch_to_running_account(self, ident: str) -> None:
+        """把已登录账号的窗口唤到前台；本进程账号直接恢复现场。"""
+        if ident == instance_id():
+            self.show_window()
+        else:
+            from rewards_assistant.core import instances
+
+            # 不带 --enter：IPC 发 "show"，只置前台、不改那个窗口的页面栈
+            instances.launch_instance(ident)
+        self._close_picker()
+
+    def _on_picker_enter(self, ident: str) -> None:
+        """入口页点「打开」：重复登录明确提示，未运行的账号才另起进程。"""
+        from rewards_assistant.core import instances
+
+        running = ident == instance_id() or instances.instance_running(ident)
+        if running:
+            if self._ask_duplicate_login(instance_label(ident)):
+                self._switch_to_running_account(ident)
+            return
+        ok = instances.launch_instance(ident, enter=True)
+        if not ok:
+            detail = "打开账户失败，请重试"
+            if self._picker is not None:
+                self._picker.set_status(detail)
+            self._log(detail)
+            return
+        self._log(f"已打开账户：{instance_label(ident)}")
+        self._close_picker()
 
     # ------------------------------------------------------------------ 托盘
 

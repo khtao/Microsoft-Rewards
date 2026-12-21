@@ -7,7 +7,7 @@
 
 **账号与启动器**：数据根目录下**直接**是若干账号目录（``<id>/``），没有
 ``instances/`` 中间层。不带 ``--instance`` 时进入 ``bootstrap`` 启动器：已有
-账号在运行就带 ``--accounts`` 让本次打开的界面直接进入账户设置页面；没有
+账号在运行就带 ``--picker`` 弹出独立的账号入口页、原有窗口不动；没有
 运行中的账号则自动进入勾了自动登录的账号，一个都没勾才显示账户选择页。
 启动器不导入数据层、不构造窗口，随后退出。
 
@@ -114,11 +114,11 @@ def main(argv=None) -> int:
         from rewards_assistant.runtime import bootstrap
         outcome = bootstrap.plan(None)
         # 勾了自动登录的账号直接进自己的主页；已有账号在运行时，本次
-        # 打开的界面直接落在账户设置页面。
+        # 打开只弹一个独立的账号入口页，不切已运行窗口的页面。
         enter = bool(outcome.get("enter", False))
-        accounts = bool(outcome.get("accounts", False))
+        picker = bool(outcome.get("picker", False))
         for ident in outcome.get("spawn", []):
-            bootstrap.spawn(ident, enter=enter, accounts=accounts)
+            bootstrap.spawn(ident, enter=enter, picker=picker)
         return 0
 
     # 迁移必须早于任何 instance_home()：后者会先 mkdir 当前账号目录，

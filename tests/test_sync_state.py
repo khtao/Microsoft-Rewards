@@ -215,5 +215,5 @@ def test_skipped_sync_does_not_refresh_timestamp(isolated):
 
 # ---------------------------------------------------------------- 版本
 
-def test_version_is_2_6_5():
-    assert APP_VERSION == "2.6.7"
+def test_version_is_3_0():
+    assert APP_VERSION == "3.0"

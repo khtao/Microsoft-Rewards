@@ -11,7 +11,7 @@ from pathlib import Path
 from rewards_assistant.core.config import APP_VERSION
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "2.6.7"
+VERSION = "3.0"
 
 
 def _read(rel: str) -> str:
