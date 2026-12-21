@@ -254,8 +254,8 @@ def test_account_page_is_in_main_window_stack():
     assert "def on_account_created(self" in win
     assert "account_delete_requested.connect" in win
     page = _src("rewards_assistant/ui/account_page.py")
-    for needle in ("←  返回", "back_requested", "acctAdd", "运行中", "未运行",
-                   "已登录", "未登录", "进入账户", "删除账户",
+    for needle in ("calNavBtn", "back_requested", "acctAdd", "运行中", "未运行",
+                   "已登录", "未登录", "打开", "删除账户",
                    "APPEARANCES", "DRAG_MIME", "move_account_to",
                    "InlineAccountEditor", "acctCardBtn", "manage_requested",
                    "delete_requested", "_edit_ident", "管理账户", "删除账户"):
@@ -307,8 +307,10 @@ def test_account_page_create_emits_new_id(qapp):
                  if str(e["id"]) == created[0])
     assert entry["label"] == "旅行" and entry["icon"] == "heart"
     assert len(page._cards) == 2
-    assert page.cards_lay.itemAt(2).widget() is page.add_btn, \
-        "「+」必须紧跟在已有账户卡下面"
+    actions = page.cards_lay.itemAt(2).layout()
+    assert actions is page.actions_row, "按键行紧跟在已有账户卡下面"
+    assert actions.itemAt(0).widget() is page.add_btn
+    assert actions.itemAt(1).widget() is page.enter_btn
     page.close()
 
 

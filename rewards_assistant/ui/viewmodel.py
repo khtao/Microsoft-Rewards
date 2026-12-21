@@ -256,10 +256,6 @@ I18N: Dict[str, Dict[str, str]] = {
         "status.limit": "已达上限", "status.error": "出错",
         "status.all_done": "今日任务已完成", "status.synced": "已同步",
         "status.stopping": "正在停止", "status.completing": "正在完成",
-        "instance_title": "运行环境", "instance_hint":
-            "各账号独立保存会话、积分与设置",
-        "instance_current": "当前",
-        "instance_open": "打开", "instance_delete": "删除环境",
         "account_settings": "账号设置",
         "instance_delete_title": "删除当前账号",
         "instance_delete_q1": "第一步确认：将删除当前账号独立保存的会话、积分记录、"
@@ -321,10 +317,6 @@ I18N: Dict[str, Dict[str, str]] = {
         "status.limit": "Limit reached", "status.error": "Error",
         "status.all_done": "All tasks done", "status.synced": "Points synced",
         "status.stopping": "Stopping", "status.completing": "Completing tasks",
-        "instance_title": "Accounts", "instance_hint":
-            "Each account keeps its own session, points and settings",
-        "instance_current": "Current",
-        "instance_open": "Open", "instance_delete": "Delete env",
         "account_settings": "Account settings",
         "instance_delete_title": "Delete current environment",
         "instance_delete_q1": "Step 1: this removes the current environment's account, points history, settings and logs. This cannot be undone; other environments are untouched.",

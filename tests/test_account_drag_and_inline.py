@@ -233,9 +233,11 @@ def test_account_page_uses_flat_card_style(qapp):
     """扁平返回键 / 单一细边卡片 / 淡蓝淡红操作键，全页无投影、无左边框叠加。"""
     instances.create_instance("附加账户", "zh")
     page = _page()
-    assert page.back_btn.text() == "←  返回"
-    assert page.back_btn.property("hero") == "true"
-    assert page.back_btn.width() >= 100 and page.back_btn.height() >= 40
+    # 返回键与积分日历左侧翻页键同款：符号、30×26、calNavBtn 样式
+    assert page.back_btn.text() == "‹"
+    assert page.back_btn.objectName() == "calNavBtn"
+    assert (page.back_btn.width(), page.back_btn.height()) == (30, 26)
+    assert page.back_btn.property("hero") is None
     assert page.back_btn.graphicsEffect() is None, "返回键不再有投影"
 
     assert page.cards_lay.spacing() >= 12, "卡片之间留白更大"
@@ -257,9 +259,10 @@ def test_account_page_uses_flat_card_style(qapp):
 
     css = __import__("rewards_assistant.ui.theme", fromlist=["x"]).stylesheet()
     assert "QPushButton#acctCardBtn[kind=\"delete\"]" in css
-    assert "rgba(" in css and 'hero="true"' in css
+    assert "rgba(" in css and 'hero="true"' not in css
     assert "qlineargradient" not in css, "扁平化后不再有渐变"
-    assert "QFrame#acctFooter" in css, "底部操作区是独立扁平容器"
+    assert "QPushButton#acctOpen" in css, "两键共用同一套样式"
+    assert "QFrame#acctFooter" not in css, "不再有固定底部操作区"
     assert "border-radius: 12px" in css
     page.deleteLater()
 

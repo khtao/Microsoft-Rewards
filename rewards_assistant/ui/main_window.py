@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any, List, Optional, Tuple
 
 from PySide6.QtCore import QEvent, QSize, QThread, QTimer, Qt, Signal
-from PySide6.QtGui import (QAction, QBrush, QColor, QFontMetrics, QIcon,
+from PySide6.QtGui import (QAction, QBrush, QColor, QIcon,
                            QPainter, QPainterPath, QPalette)
 from PySide6.QtWidgets import (
     QFileDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
@@ -552,9 +552,10 @@ class SettingsPage(QWidget):
         lay.setSpacing(12)
 
         top = QHBoxLayout()
+        # 与「积分日历」的左侧翻页键同款：符号、30×26、calNavBtn 样式。
         back = QPushButton("‹")
-        back.setObjectName("icon")
-        back.setFixedWidth(30)
+        back.setObjectName("calNavBtn")
+        back.setFixedSize(30, 26)
         back.clicked.connect(app.show_home)
         top.addWidget(back)
         t = QLabel(tr(lang, "settings"))
@@ -662,23 +663,9 @@ class SettingsPage(QWidget):
         ds.add_layout(self.defaults_grid)
         lay.addWidget(ds)
 
-        # 06 运行环境：与 01~05 同为 Card。账号删除与环境删除两个入口都
-        # 放在「当前环境」那一行；名称输入 / 新建 / 切换三个控件收成一个
-        # 「账号设置」入口，点它进账户切换页，由那边的返回键回主界面。
-        env = Card(number="06", title=tr(lang, "instance_title"),
-                   color=theme.current()["primary"])
-        self.env_rows = QVBoxLayout()
-        self.env_rows.setSpacing(4)
-        env.add_layout(self.env_rows)
-        self.account_settings_btn = QPushButton(tr(lang, "account_settings"))
-        self.account_settings_btn.setObjectName("acctBack")
-        self.account_settings_btn.clicked.connect(app.show_accounts)
-        env.add(self.account_settings_btn)
-        lay.addWidget(env)
-
-        # 07 关于：版本号取 config.APP_VERSION 单一真源，功能与版权只读展示，
+        # 06 关于：版本号取 config.APP_VERSION 单一真源，功能与版权只读展示，
         # 不使用悬浮提示，也不叠长篇说明小字。
-        about = Card(number="07", title=tr(lang, "about"),
+        about = Card(number="06", title=tr(lang, "about"),
                      color=theme.current()["orange"])
         self.about_version = QLabel(
             tr(lang, "about_version").format(version=APP_VERSION))
@@ -690,6 +677,13 @@ class SettingsPage(QWidget):
             lab.setWordWrap(True)
             about.add(lab)
         lay.addWidget(about)
+
+        # 账号设置入口：紧接关于卡、位于「导出日志」上方；运行环境设置项
+        # 已删除，账号的增删改/切换统一在账户切换页完成。
+        # 与下方「导出日志」共用通用 QPushButton 样式，不再单独做细边块
+        self.account_settings_btn = QPushButton(tr(lang, "account_settings"))
+        self.account_settings_btn.clicked.connect(app.show_accounts)
+        lay.addWidget(self.account_settings_btn)
 
         # 工具：导出 / 抓取 / 恢复默认，都是一次点击的操作，不再是设置项
         tools = QHBoxLayout()
@@ -709,11 +703,11 @@ class SettingsPage(QWidget):
         outer.addWidget(scroll)
 
         self._connect_signals()
-        self._enter_widgets = [c1, c2, c3, c4, ds, env, about]
+        self._enter_widgets = [c1, c2, c3, c4, ds, about,
+                               self.account_settings_btn]
         # 全界面不安装任何悬浮提示管理器，说明一律用常驻只读文字呈现。
         self.refresh_times()
         self.refresh_defaults_summary()
-        self.refresh_instances()
         self.sync_placeholder_color()
 
     def sync_placeholder_color(self) -> None:
@@ -745,7 +739,7 @@ class SettingsPage(QWidget):
     def sync_from_settings(self) -> None:
         """落盘后回填各控件，全程阻断信号避免回环。
 
-        末尾还会重建时间胶囊、默认摘要与账号列表，统一锚住滚动位置，
+        末尾还会重建时间胶囊与默认摘要，统一锚住滚动位置，
         不让任何一次卡内重建把视野带走。
         """
         bar = self._scroll.verticalScrollBar()
@@ -773,63 +767,7 @@ class SettingsPage(QWidget):
                 w.blockSignals(False)
         self.refresh_times()
         self.refresh_defaults_summary()
-        self.refresh_instances()
         QTimer.singleShot(0, lambda: self._restore_scroll(bar, pos))
-
-    def refresh_instances(self) -> None:
-        """列出所有独立账号：名称旁放删除键，右侧放打开。
-
-        每个账号都独占 ``<数据根>/<id>/``，地位完全相同；因此**当前窗口
-        正在使用的账号一律可删**，不再有「内置根目录不可删」的特权，
-        也不再有「设为默认」这类偏好设定。
-        """
-        _clear_layout(self.env_rows)
-        lang = self.app.lang
-        for entry in instances.list_instances():
-            outer = QVBoxLayout()
-            outer.setSpacing(2)
-            row = QHBoxLayout()
-            row.setSpacing(4)
-            # 所有账号地位相同：名称统一取 instance.json 的 label，
-            # 不再对 default 做「内置 / 不可删」的特判。
-            name = str(entry["label"])
-            marks = []
-            if entry["current"]:
-                marks.append(tr(lang, "instance_current"))
-            # 名称只显示可读名称，不附带括号里的实例 id；「当前」用独立
-            # 短标签，状态标记不会被 elide 吃掉。
-            label = QLabel()
-            label.setObjectName("body")
-            label.setWordWrap(False)
-            label.setText(QFontMetrics(label.font()).elidedText(
-                name, Qt.TextElideMode.ElideRight, 120))
-            row.addWidget(label, 1)
-            if marks:
-                mark = QLabel(" · ".join(marks))
-                mark.setObjectName("body")
-                mark.setWordWrap(False)
-                row.addWidget(mark)
-            ident = str(entry["id"])
-            # 两个删除入口都只出现在「当前环境」这一行，紧贴环境名称：
-            # 账号会话按环境独立保存，环境本身也只能删当前这一个。
-            def add_btn(text, width, slot):
-                b = QPushButton(text)
-                b.setObjectName("envBtn")
-                b.setFixedWidth(width)
-                b.clicked.connect(slot)
-                row.addWidget(b)
-
-            if entry["current"]:
-                add_btn(tr(lang, "account_delete_short"), 70,
-                        self.app.delete_saved_account)
-            if entry["can_delete"]:
-                add_btn(tr(lang, "instance_delete"), 70,
-                        lambda _c=False, i=ident: self.app.delete_instance(i))
-            if not entry["current"]:
-                add_btn(tr(lang, "instance_open"), 52,
-                        lambda _c=False, i=ident: self.app.open_instance(i))
-            outer.addLayout(row)
-            self.env_rows.addLayout(outer)
 
     def current_search_rounds(self) -> int:
         """「本次搜索 M 轮」：与 SearchRunner.for_pending() 完全同源。
@@ -1117,29 +1055,31 @@ class ModernMainWindow(QWidget):
             self.refresh()
 
     def enter_account(self, ident: str) -> None:
-        """进入选定账号；账号存在即可进入，没有登录门。
+        """在账户设置页点「打开」；账号存在即可进入，没有登录门。
 
-        本进程绑定的账号直接切主页；其它账号一律另起独立进程，并让新进程
-        直接进主页。绝不把当前窗口切到本进程账号的主页——那正是「选了别的
-        账号却只打开首个账号」的根因。
+        * 选中的就是本进程这个正在运行的账号 → 直接返回进来之前的页面，
+          既不起新进程，也不关闭当前窗口；
+        * 选中的是另一个已在运行的账号 → 经它自己的单实例 IPC 把那个窗口
+          唤到前台（``--enter`` 会发 "home"），当前窗口保持原样；
+        * 选中的是没在运行的账号 → 另起独立进程直接进它的主页。
+
+        一律不退出当前窗口：用户是从一个运行中的账号进入本页的，关闭它
+        再打开选中账号既丢了来源页，也会让多账号并存失效。
         """
         if ident == instance_id():
-            self.show_home()
+            self._back_from_accounts()
             return
+        running = instances.instance_running(ident)
         ok = instances.launch_instance(ident, enter=True)
         if not ok:
             detail = "打开账户失败，请重试"
             self.account_page.set_status(detail)
             self.log(detail)
             return
-        detail = f"已打开账户：{instance_label(ident)}"
+        detail = ("已弹出账户：" if running else "已打开账户：") + \
+            instance_label(ident)
         self.account_page.set_status(detail)
         self.log(detail)
-        # 当前窗口只是「选择账号」的宿主：用户已经选定别的账号，本进程
-        # 退出，让选中的账号成为唯一运行窗口。所有账号地位完全相同，
-        # 不会凭空多留一个窗口或托盘图标。
-        if self.controller is not None:
-            QTimer.singleShot(0, self.controller.quit)
 
     def on_account_created(self, ident: str) -> None:
         """只记一笔日志；新账号由用户点「进入账户」时经 enter_account 打开。"""
@@ -1629,7 +1569,6 @@ class ModernMainWindow(QWidget):
         self.home.set_detail(detail)
         self.account_page.set_status(detail)
         self.log(detail)
-        self.settings_page.refresh_instances()
 
     # ------------------------------------------------------------ 日志 / 抓取
 

@@ -78,6 +78,8 @@ class Application(QObject):
         # 账户选择页已经替用户选好了账号：这个进程直接进主页，
         # 不再把账户选择页又显示一遍。
         self.start_enter = "--enter" in argv
+        # 从 dash / 桌面图标再打开、且已有账号在运行：界面直接落到账户设置页
+        self.start_accounts = "--accounts" in argv
         self.settings = Settings()
         self.store = Store()
         self._sleep_day = str(self.settings.get("sleep_until_day", "") or "")
@@ -129,7 +131,7 @@ class Application(QObject):
         # --enter / --minimized 是本应用内部参数，已在 __init__ 里读走，
         # 不再交给 Qt 解析（Qt 只关心 -style / -platform 这类自己的选项）。
         qt_argv = [a for a in self.argv
-                   if a not in ("--enter", "--minimized")]
+                   if a not in ("--enter", "--minimized", "--accounts")]
         app = QApplication(qt_argv)
         app.setApplicationName(APP_TITLE)
         # X11 下用此 desktop id 把运行中的窗口绑定到启动器/任务栏图标。
@@ -264,7 +266,9 @@ class Application(QObject):
         socket = QLocalSocket()
         socket.connectToServer(key)
         if socket.waitForConnected(300):
-            socket.write(b"home" if self.start_enter else b"show")
+            payload = (b"accounts" if self.start_accounts else
+                       (b"home" if self.start_enter else b"show"))
+            socket.write(payload)
             socket.flush()
             socket.waitForBytesWritten(300)
             socket.disconnectFromServer()
@@ -284,7 +288,11 @@ class Application(QObject):
     def _handle_ipc(self, conn) -> None:
         data = bytes(conn.readAll()).decode("utf-8", "ignore")
         conn.disconnected.connect(conn.deleteLater)
-        if "home" in data:
+        if "accounts" in data:
+            self.show_window()
+            if self.window is not None:
+                self.window.show_accounts()
+        elif "home" in data:
             self.show_window()
             if self.window is not None:
                 self.window.show_home()
@@ -322,6 +330,7 @@ class Application(QObject):
         if menu is not None:
             menu.deleteLater()
         self._tray_menu = None
+        self._tray_title = None
         self.act_tray_sync = None
         self.act_tray_run = None
 
@@ -357,9 +366,13 @@ class Application(QObject):
         self.notifier.attach(self.tray)
 
         # 设定父窗口并保存引用，避免无父级 QMenu 在函数结束后被释放。
-        # 托盘菜单只保留 4 项，不显示鼠标悬浮提示。
+        # 顶部显示当前账户昵称（只读标题，不可点），下面仍只保留 4 个动作项；
+        # 不显示鼠标悬浮提示。昵称取本进程绑定账号的 instance_label 单一真源。
         self._tray_menu = QMenu(self.window)
         menu = self._tray_menu
+        self._tray_title = menu.addAction(instance_label())
+        self._tray_title.setEnabled(False)
+        menu.addSeparator()
         menu.addAction("显示主页面").triggered.connect(self.show_window)
         self.act_tray_sync = menu.addAction("立即同步")
         self.act_tray_sync.triggered.connect(self.window.act_sync.trigger)
@@ -395,9 +408,12 @@ class Application(QObject):
             self.window.quick.tasks_btn.click()
 
     def update_tray_actions(self) -> None:
-        """运行期：立即同步禁用，自动完成任务改「停止自动运行」。"""
+        """菜单弹出时刷新昵称与动作态：改名即时生效，运行期同步禁用。"""
         if self.tray is None or self.window is None:
             return
+        title = getattr(self, "_tray_title", None)
+        if title is not None:
+            title.setText(instance_label())
         running = self.auto_running()
         self.act_tray_sync.setEnabled(self.window.act_sync.isEnabled() and not running)
         self.act_tray_run.setText("停止自动运行" if running else "自动完成任务")
@@ -1251,6 +1267,7 @@ class Application(QObject):
             self.window = None
             window.deleteLater()
         self._tray_menu = None
+        self._tray_title = None
         self._after_sync.clear()
         self._log("已进入低内存休眠，进程继续值守，次日自动恢复托盘")
 

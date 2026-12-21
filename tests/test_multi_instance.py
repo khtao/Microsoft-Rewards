@@ -244,10 +244,11 @@ def test_entry_supports_equals_form_and_default(monkeypatch):
 
 def test_ui_keeps_four_cards_and_tray_unchanged():
     win = (ROOT / "rewards_assistant" / "ui" / "main_window.py").read_text("utf-8")
-    assert win.count('Card(number="') == 7
+    assert win.count('Card(number="') == 6
     assert "QInputDialog" not in win
     assert 'self.setWindowTitle(window_title())' in win
-    assert "def refresh_instances(self)" in win
+    assert "def refresh_instances(self)" not in win
+    assert "env_rows" not in win
     assert "def open_instance(" in win
     assert 'tr(lang, "account_settings")' in win and "def new_instance(" not in win
     tray = (ROOT / "rewards_assistant" / "runtime" / "app.py").read_text("utf-8")

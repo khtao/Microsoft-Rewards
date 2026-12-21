@@ -201,21 +201,16 @@ def test_launch_automation_edge_requires_credentials_by_default(monkeypatch, tmp
 
 def test_settings_page_has_no_set_default_entry():
     win = (ROOT / "rewards_assistant" / "ui" / "main_window.py").read_text("utf-8")
-    assert win.count('Card(number="') == 7
+    assert win.count('Card(number="') == 6
     assert "QInputDialog" not in win
-    assert "QFontMetrics" in win
+    assert "QFontMetrics" not in win
     for gone in ("can_set_default", "is_preferred_default", "instance_set_default",
-                 "app.set_default_instance", "def set_default_instance"):
+                 "app.set_default_instance", "def set_default_instance",
+                 "def refresh_instances", "env_rows", "envBtn",
+                 'tr(lang, "instance_title")'):
         assert gone not in win, gone
-    start = win.index("    def refresh_instances(")
-    end = win.index("    def current_search_rounds(", start)
-    body = win[start:end]
-    for needle in ('entry["can_delete"]', 'tr(lang, "instance_delete")',
-                   'tr(lang, "instance_open")', 'tr(lang, "instance_current")',
-                   "app.delete_instance(i)"):
-        assert needle in body, needle
-    assert body.index("row.addWidget(label, 1)") < body.index(
-        'tr(lang, "instance_delete")')
+    assert "self.account_settings_btn = QPushButton" in win
+    assert 'tr(lang, "account_settings")' in win
 
 
 def test_no_default_account_copy_in_i18n():
@@ -223,9 +218,12 @@ def test_no_default_account_copy_in_i18n():
         for key in ("instance_default", "instance_preferred",
                     "instance_set_default", "instance_set_default_done"):
             assert vm.tr(lang, key) == key, (lang, key)
-    for key in ("instance_current", "instance_open", "instance_delete",
-                "account_settings"):
-        assert vm.tr("zh", key) != key and vm.tr("en", key) != key
+    # 运行环境设置项删除后，它专用的文案键也一并清掉
+    for key in ("instance_title", "instance_hint", "instance_current",
+                "instance_open", "instance_delete"):
+        assert vm.tr("zh", key) == key and vm.tr("en", key) == key
+    assert vm.tr("zh", "account_settings") == "账号设置"
+    assert vm.tr("en", "account_settings") == "Account settings"
     assert vm.tr("zh", "calendar") == "积分日历"
     assert vm.tr("zh", "default_summary") == "拟人搜索"
     assert vm.tr("en", "calendar") == "Points calendar"
@@ -243,7 +241,7 @@ def test_delete_instance_has_two_confirmations_and_exits():
     assert "instances.delete_instance(ident)" in method
     assert "self.store.close_thread_connection()" in method
     assert "self.controller.quit" in method
-    assert "self.settings_page.refresh_instances()" in method
+    assert "self.settings_page.refresh_instances()" not in method
     assert "confirmed: bool = False" in method
     assert "QMessageBox.StandardButton.Yes" in method
 

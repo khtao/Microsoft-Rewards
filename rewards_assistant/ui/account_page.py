@@ -3,7 +3,11 @@
 
 单页完成「选账户 / 建账户 / 改账户 / 删账户 / 拖卡片排序」，没有分页选项
 卡、品牌图标、大标题和段落说明：顶部是「返回」与账号计数，紧接着就是账号
-卡片列表；底部只放「进入账户」。账号卡是 3 列 × 2 行统一网格（无分隔线）：
+卡片列表底部是「+」与「打开」两个分开、同款式的按键（同一行、同高、
+同一套蓝底白字 QSS，「打开」只用文字不带图标）。顶部「‹」返回键与积分日历左侧翻页键同款
+（30×26 的 calNavBtn 符号键），不随语言切换文案。当前账号的昵称显示为
+绿色、昵称前有绿色呼吸圆点标识，其它账号昵称与圆点位都保持默认。
+账号卡是 3 列 × 2 行统一网格（无分隔线）：
 首列跨两行放 48px 头像、15px 圆形对钩与「自动登录」，三者水平居中、
 纵向等间距 3px；上排中列放昵称与积分、末列放「管理账户」胶囊键，下排中列
 放运行状态、末列放「删除账户」胶囊键，下排三项共用底边，中列三项共用左边界
@@ -24,14 +28,16 @@
 """
 from __future__ import annotations
 
+import math
 from typing import Dict, List, Optional
 
-from PySide6.QtCore import QMimeData, QPoint, QPointF, QSize, Qt, Signal
+from PySide6.QtCore import QMimeData, QPoint, QPointF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (QBrush, QColor, QDrag, QFont, QIcon, QPainter,
                            QPainterPath, QPen, QPixmap)
 from PySide6.QtWidgets import (
     QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
-    QMessageBox, QPushButton, QScrollArea, QToolButton, QVBoxLayout, QWidget,
+    QMessageBox, QPushButton, QScrollArea, QSizePolicy, QToolButton,
+    QVBoxLayout, QWidget,
 )
 
 DRAG_MIME = "application/x-msrewards-account"
@@ -42,6 +48,15 @@ CARD_COL_ACTION = 104
 CARD_BTN_H = 36
 CARD_GAP = 10
 CARD_STACK_GAP = 3   # 首列头像 / 对钩 / 自动登录三者的纵向等间距
+# 当前账号呼吸圆点：占中列左侧一小段，所有卡片都留同样的占位以保住左对齐
+CARD_DOT_W = 10
+CARD_DOT_H = 22       # 与昵称行同高，圆点垂直居中
+CARD_DOT_GAP = 6
+CARD_DOT_RESERVE = CARD_DOT_W + CARD_DOT_GAP
+# 列表末尾两个独立、同款式的按键：左「+」右「打开」，共用一套样式与行高，
+# 宽度由布局等分（各占主界面宽度一半），不再写死像素宽度
+CARD_ACTION_H = 36
+CARD_ACTION_GAP = 8
 
 
 def _card_style(pal: Dict[str, str], selected: bool,
@@ -68,13 +83,13 @@ from rewards_assistant.ui import theme
 # 只读 window.lang 套用，不提供切换控件。
 ACCOUNT_I18N = {
     "zh": {
-        "back": "←  返回", "count": "共 {n} 个账号",
+        "count": "共 {n} 个账号",
         "manage": "管理账户", "delete": "删除账户",
         "points": "{n:,} 积分", "points_unknown": "-- 积分",
         "today": "今日 {n:,} 积分", "today_unknown": "今日 -- 积分",
         "running": "运行中", "not_running": "未运行",
         "signed_in": "已登录", "signed_out": "未登录",
-        "auto_login": "自动登录", "enter": "进入账户  ▶",
+        "auto_login": "自动登录", "enter": "打开",
         "name_placeholder": "账户名称", "cancel": "取消",
         "create": "创建", "save": "保存",
         "delete_title": "删除账户",
@@ -85,16 +100,16 @@ ACCOUNT_I18N = {
         "busy": "该账户正在运行，请先关闭它的窗口",
         "delete_cancelled": "已取消删除账户",
         "updated": "账户资料已更新",
-        "created": "账户已创建，点「进入账户」打开",
+        "created": "账户已创建，点「打开」进入",
     },
     "en": {
-        "back": "←  Back", "count": "{n} accounts",
+        "count": "{n} accounts",
         "manage": "Manage", "delete": "Delete",
         "points": "{n:,} pts", "points_unknown": "-- pts",
         "today": "Today {n:,} pts", "today_unknown": "Today -- pts",
         "running": "Running", "not_running": "Not running",
         "signed_in": "Signed in", "signed_out": "Signed out",
-        "auto_login": "Auto login", "enter": "Enter account  ▶",
+        "auto_login": "Auto login", "enter": "Open",
         "name_placeholder": "Account name", "cancel": "Cancel",
         "create": "Create", "save": "Save",
         "delete_title": "Delete account",
@@ -107,7 +122,7 @@ ACCOUNT_I18N = {
         "busy": "This account is running; close its window first",
         "delete_cancelled": "Deletion cancelled",
         "updated": "Account updated",
-        "created": "Account created. Click \"Enter account\" to open.",
+        "created": "Account created. Click \"Open\" to enter.",
     },
 }
 
@@ -292,6 +307,66 @@ class CircleCheck(QPushButton):
         self.update()
 
 
+class BreathingDot(QWidget):
+    """当前账号标识：绿色小圆点缓慢呼吸；非当前账号只占位、不绘制。
+
+    自绘而非 QSS 圆角，避免 QStyle 的按钮面板把它盖成方块；60ms 的
+    QTimer 只在控件可见时跳动，卡片被隐藏 / 销毁后不空转。
+    """
+
+    RADIUS = 4.0
+
+    def __init__(self, pal: Dict[str, str], active: bool = False,
+                 parent=None) -> None:
+        super().__init__(parent)
+        self.setFixedSize(CARD_DOT_W, CARD_DOT_H)
+        self.setObjectName("acctCurrentDot")
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self._pal = pal
+        self._active = bool(active)
+        self._ticks = 0
+        self._alpha = 1.0
+        self._timer = QTimer(self)
+        self._timer.setInterval(60)
+        self._timer.timeout.connect(self._tick)
+
+    def is_active(self) -> bool:
+        return self._active
+
+    def refresh_palette(self, pal: Dict[str, str]) -> None:
+        self._pal = pal
+        self.update()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if self._active and not self._timer.isActive():
+            self._timer.start()
+
+    def hideEvent(self, event) -> None:
+        super().hideEvent(event)
+        self._timer.stop()
+
+    def _tick(self) -> None:
+        self._ticks += 1
+        # 0.45 ~ 1.0 之间缓慢呼吸，周期约 1.6s
+        self._alpha = 0.45 + 0.55 * (0.5 + 0.5 * math.sin(
+            self._ticks * 2 * math.pi / 26))
+        self.update()
+
+    def paintEvent(self, _event) -> None:
+        if not self._active:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        c = QColor(self._pal["success"])
+        c.setAlpha(int(255 * self._alpha))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(c))
+        p.drawEllipse(QPointF(CARD_DOT_W / 2, CARD_DOT_H / 2),
+                      self.RADIUS, self.RADIUS)
+        p.end()
+
+
 class AccountCard(QFrame):
     """一张账号卡：3 列 × 2 行统一网格，按参考截图排布。
 
@@ -302,6 +377,10 @@ class AccountCard(QFrame):
     * 首列头像 / 圆形对钩 / 「自动登录」水平居中同一中轴，纵向等间距 3px；
     * 下排「自动登录」/ 运行状态 / 删除账户三者共用一条底边；
     * 中列昵称 / 积分 / 运行状态三者共用一条左边界。
+
+    当前账号的昵称变绿、昵称前有绿色呼吸圆点（``BreathingDot``）；圆点位
+    对所有卡片都固定占位 16px（10px 圆点 + 6px 间距），非当前账号不绘制，
+    因此三条对齐规则与逐卡几何都不受标识影响。
 
     首列 48px、末列 104px、中列弹性，12px 外边距与 10px 行列距全卡一致，
     上排行 stretch 吸收余量、下排贴底；没有分隔线，所有卡片同高同行高。
@@ -361,6 +440,15 @@ class AccountCard(QFrame):
         self.first_col.addWidget(self.auto_label, 0, center)
         grid.addLayout(self.first_col, 0, 0, 2, 1)
 
+        # (0,1) 中列上排：当前账号呼吸圆点 + 昵称 / 积分信息块。
+        # 圆点位对每张卡都固定占位（非当前账号不绘制），因此昵称 / 积分 /
+        # 下排状态三者的左边界与逐卡几何完全一致。
+        is_current = bool(entry.get("current"))
+        mid_top = QHBoxLayout()
+        mid_top.setSpacing(CARD_DOT_GAP)
+        self.current_dot = BreathingDot(pal, is_current)
+        mid_top.addWidget(self.current_dot, 0, Qt.AlignmentFlag.AlignTop)
+
         col = QVBoxLayout()
         col.setSpacing(4)
         label = str(entry["label"])
@@ -370,6 +458,9 @@ class AccountCard(QFrame):
         f.setPointSize(13)
         f.setBold(True)
         name.setFont(f)
+        if is_current:
+            # 只有当前账号的昵称变绿；其它账号沿用默认配色，不动样式。
+            name.setStyleSheet(f"color: {pal['success']};")
         col.addWidget(name)
         av, today = entry.get("available"), entry.get("today")
         av_txt = (_t(lang, "points", n=int(av)) if isinstance(av, int)
@@ -381,7 +472,8 @@ class AccountCard(QFrame):
         pts.setStyleSheet(f"font-size: 11px; color: {pal['text_sub']};")
         col.addWidget(pts)
         col.addStretch(1)
-        grid.addLayout(col, 0, 1, Qt.AlignmentFlag.AlignTop)
+        mid_top.addLayout(col, 1)
+        grid.addLayout(mid_top, 0, 1, Qt.AlignmentFlag.AlignTop)
 
         # 图标 + 四字说明一眼能对上功能；操作对象由信号带这张卡的账号 id。
         buttons = []
@@ -408,9 +500,15 @@ class AccountCard(QFrame):
                            Qt.AlignmentFlag.AlignVCenter)
         ink = theme.current()["success"] if entry.get("running") else pal["text_muted"]
         state.setStyleSheet(f"color: {ink}; font-size: 12px;")
-        # 下排三项共用底边；状态文字同时与中列的昵称 / 积分共用左边界。
-        grid.addWidget(state, 1, 1,
-                       Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom)
+        # 下排三项共用底边；状态文字前留与呼吸圆点同宽的占位，
+        # 让它与中列的昵称 / 积分共用同一条左边界。
+        mid_bottom = QHBoxLayout()
+        mid_bottom.setSpacing(0)
+        spacer = QWidget()
+        spacer.setFixedWidth(CARD_DOT_RESERVE)
+        mid_bottom.addWidget(spacer)
+        mid_bottom.addWidget(state, 1)
+        grid.addLayout(mid_bottom, 1, 1, Qt.AlignmentFlag.AlignBottom)
 
         # 头像 / 昵称 / 积分 / 状态都是子控件，默认会吞掉鼠标按下事件，
         # 用户点这些最显眼的位置反而选不中账号。让非按钮子控件穿透到整张
@@ -597,11 +695,11 @@ class AccountPage(QWidget):
 
         top = QHBoxLayout()
         top.setSpacing(8)
-        self.back_btn = QPushButton(_t(self.lang, "back"))
-        self.back_btn.setObjectName("acctBack")
-        self.back_btn.setProperty("hero", "true")
-        self.back_btn.setFixedWidth(104)
-        self.back_btn.setFixedHeight(44)
+        # 与「积分日历」的左侧翻页键同款：符号、30×26、calNavBtn 样式；
+        # 不随语言切换文案，也没有投影 / 渐变 / hero 大圆角块。
+        self.back_btn = QPushButton("‹")
+        self.back_btn.setObjectName("calNavBtn")
+        self.back_btn.setFixedSize(30, 26)
         self.back_btn.clicked.connect(self.back_requested.emit)
         top.addWidget(self.back_btn)
         top.addStretch(1)
@@ -634,24 +732,32 @@ class AccountPage(QWidget):
 
         self.editor = InlineAccountEditor(
             self._pal, self._on_editor_ok, self._on_editor_cancel, self.lang)
-        # 放在卡片列表内部、紧跟「+」：展开时编辑区就在刚才点加号的位置，
-        # 不会被滚动区域的拉伸推到页面底部。refresh() 会跳过并重新挂它。
+
+        # 「+」与「打开」是同一行里两个分开的按键，共用同一套 QSS：
+        # 都是蓝底白字、同高、同圆角，中间留固定间距，各自独立可点。
+        # 水平策略 Ignored + 相同 stretch：两者严格平分整行，各占主界面
+        # 宽度的一半；不再写死像素宽度，也不用绝对定位。
+        self.actions_row = QHBoxLayout()
+        self.actions_row.setSpacing(CARD_ACTION_GAP)
+        wide = QSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.add_btn = QPushButton("+", self.cards_host)
+        self.add_btn.setObjectName("acctAdd")
+        self.add_btn.setFixedHeight(CARD_ACTION_H)
+        self.add_btn.setSizePolicy(wide)
+        self.add_btn.clicked.connect(self._on_add_clicked)
+        self.enter_btn = QPushButton(_t(self.lang, "enter"), self.cards_host)
+        self.enter_btn.setObjectName("acctOpen")
+        self.enter_btn.setFixedHeight(CARD_ACTION_H)
+        self.enter_btn.setSizePolicy(wide)
+        self.enter_btn.clicked.connect(self._on_enter)
+        self.actions_row.addWidget(self.add_btn, 1)
+        self.actions_row.addWidget(self.enter_btn, 1)
+        self.cards_lay.addLayout(self.actions_row)
+        # 编辑区紧跟这一行：展开时就在刚才点加号的位置，不会被滚动区
+        # 的拉伸推到页面底部。refresh() 会保留这一行与编辑区并重新挂。
         self.cards_lay.addWidget(self.editor)
 
-        # 底部扁平操作区只放「进入账户」：自动登录已经挪到每张卡片的
-        # 头像下方，不再和进入按钮挤在一起。容器保留以区分列表 / 操作两层。
-        self.footer = QFrame()
-        self.footer.setObjectName("acctFooter")
-        foot_lay = QVBoxLayout(self.footer)
-        foot_lay.setContentsMargins(10, 10, 10, 10)
-        foot_lay.setSpacing(0)
-        self.enter_btn = QPushButton(_t(self.lang, "enter"))
-        self.enter_btn.setObjectName("primary")
-        self.enter_btn.clicked.connect(self._on_enter)
-        foot_lay.addWidget(self.enter_btn)
-        lay.addWidget(self.footer)
-
-        # 管理 / 删除已经融进每张卡片最右侧，不再有底部工具卡。
+        # 管理 / 删除已经融进每张卡片最右侧，不再有底部工具卡 / 操作区。
         outer.addLayout(lay, 1)
 
         self.status = QLabel("")
@@ -664,7 +770,7 @@ class AccountPage(QWidget):
     def set_language(self, lang: str) -> None:
         """套用设置页决定的语言；本页没有切换入口，只能被外部驱动。"""
         self.lang = "en" if lang == "en" else "zh"
-        self.back_btn.setText(_t(self.lang, "back"))
+        # 返回键是符号，与语言无关；其余文案按语言表套用。
         self.enter_btn.setText(_t(self.lang, "enter"))
         self.editor.set_language(self.lang)
         self.refresh()
@@ -672,11 +778,16 @@ class AccountPage(QWidget):
     def refresh(self) -> None:
         """重建卡片列表；不持有旧控件引用，切主题重建也不会访问已删对象。"""
         self._pal = theme.current()
+        kept: List = []
         while self.cards_lay.count():
             item = self.cards_lay.takeAt(0)
             w = item.widget()
             if w is self.editor:
-                w.setParent(None)             # 保留编辑区，稍后重新挂到加号后
+                w.setParent(None)             # 保留编辑区，稍后重新挂到按键行后
+                kept.append(item)
+                continue
+            if item.layout() is self.actions_row:
+                kept.append(item)             # 「+」「打开」是常驻控件，不重建
                 continue
             if w is not None:
                 w.setParent(None)
@@ -697,12 +808,9 @@ class AccountPage(QWidget):
             card.auto_login_toggled.connect(self._on_auto_login_toggled)
             self.cards_lay.addWidget(card)
             self._cards.append(card)
-        # 「+」紧跟在已有账户下面，代替原来的「创建账户」分页。
-        self.add_btn = QPushButton("+")
-        self.add_btn.setObjectName("acctAdd")
-        self.add_btn.setFixedHeight(44)
-        self.add_btn.clicked.connect(self._on_add_clicked)
-        self.cards_lay.addWidget(self.add_btn)
+        # 「+」「打开」与编辑区紧跟在已有账户下面，按原顺序放回。
+        for item in kept:
+            self.cards_lay.addItem(item)
         self._attach_editor()
         self.cards_lay.addStretch(1)
         self._sync_selection()
@@ -751,27 +859,35 @@ class AccountPage(QWidget):
         self.status.setText(text)
 
     def enter_widgets(self) -> list:
-        """打开账号页时依次出现的元素：顶部 → 卡片 → 加号 → 底部操作区。
+        """打开账号页时依次出现的元素：顶部 → 卡片 → 加号 / 打开 → 状态行。
 
         顺序与视觉阅读顺序一致；``effects.stagger_enter`` 按 85ms 错开
         逐项淡入，整页不再做滑入 / 整体淡入，层次感来自先后出现。
         """
         return [self.back_btn, self.count_label, *self._cards,
-                self.add_btn, self.footer, self.status]
+                self.add_btn, self.enter_btn, self.status]
 
     # ------------------------------------------------------------ 动作
     def _on_enter(self) -> None:
         if self._selected:
             self.account_entered.emit(self._selected)
 
+    def _item_index(self, target) -> int:
+        """在 cards_lay 里找 widget 或子布局所在的下标，找不到返回 -1。"""
+        for i in range(self.cards_lay.count()):
+            item = self.cards_lay.itemAt(i)
+            if item.widget() is target or item.layout() is target:
+                return i
+        return -1
+
     def _attach_editor(self, after: Optional[AccountCard] = None) -> None:
-        """默认挂在「+」后面；管理某张卡片时移到那张卡的正下方。"""
+        """默认挂在「+」「打开」那一行后面；管理某张卡片时移到它正下方。"""
         idx = self.cards_lay.indexOf(self.editor)
         if idx >= 0:
             self.cards_lay.takeAt(idx)
             self.editor.setParent(None)
-        anchor = after if after is not None else self.add_btn
-        pos = self.cards_lay.indexOf(anchor)
+        anchor = after if after is not None else self.actions_row
+        pos = self._item_index(anchor)
         self.cards_lay.insertWidget(pos + 1 if pos >= 0 else
                                     self.cards_lay.count(), self.editor)
 
@@ -809,7 +925,7 @@ class AccountPage(QWidget):
         self.status.setText("")
 
     def _create_account(self, label: str, icon: str = "", color: str = "") -> None:
-        """建完只把新账号选中，不另起进程；等用户点「进入账户」再打开。"""
+        """建完只把新账号选中，不另起进程；等用户点「打开」再进入。"""
         try:
             entry = instances.create_instance(label, icon=icon, color=color)
         except (RuntimeError, OSError, ValueError) as exc:

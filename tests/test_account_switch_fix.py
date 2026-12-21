@@ -79,8 +79,8 @@ def test_clicking_account_card_text_and_inline_buttons(qapp):
         "头像在首列第一项"
     assert first.itemAt(2).widget() is card.auto_check
     assert grid.itemAtPosition(1, 0).layout() is first
-    assert grid.itemAtPosition(0, 1).layout() is not None, "昵称 + 积分在 (0,1)"
-    assert grid.itemAtPosition(1, 1).widget().objectName() == "acctState"
+    assert grid.itemAtPosition(0, 1).layout() is not None, "圆点 + 昵称 + 积分在 (0,1)"
+    assert grid.itemAtPosition(1, 1).layout().itemAt(1).widget().objectName() == "acctState"
     assert [grid.itemAtPosition(r, 2).widget() for r in (0, 1)] == buttons, \
         "两个操作键固定在末列的两行"
     assert not hasattr(card, "divider"), "参考截图没有分隔线"
@@ -140,18 +140,12 @@ def test_enter_account_never_falls_back_to_host_home(qapp, monkeypatch):
     assert win.stack.currentWidget() is win.account_page, "不能进默认账号主页"
     assert "已打开账户" in win.account_page.status.text()
 
-    # 有控制器时宿主进程退出，默认账号不会继续占着窗口 / 托盘。
+    # 宿主是从一个运行中的账户进入本页的：打开别的账户绝不关掉自己。
     quits = []
     win.controller = SimpleNamespace(quit=lambda: quits.append("quit"))
-
-    class _Timer:
-        @staticmethod
-        def singleShot(_delay, fn):
-            fn()
-
-    monkeypatch.setattr(mw, "QTimer", _Timer)
     win.enter_account(ident)
-    assert quits == ["quit"]
+    assert quits == [] and len(calls) == 2
+    assert win.stack.currentWidget() is win.account_page
     win.controller = None
     win.close()
 

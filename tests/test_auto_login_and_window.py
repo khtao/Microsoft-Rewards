@@ -84,6 +84,7 @@ def test_plan_still_wakes_running_account_without_enter():
     instances.mark_running(ident, pid=os.getpid())
     plan = bootstrap.plan(None, running=True)
     assert plan["spawn"] == [ident] and plan["enter"] is False
+    assert plan["accounts"] is True, "已有账号运行时直接进账户设置页面"
 
 
 def test_entry_passes_enter_flag_to_spawn(monkeypatch):
@@ -92,10 +93,12 @@ def test_entry_passes_enter_flag_to_spawn(monkeypatch):
     calls = []
     monkeypatch.setattr(bootstrap, "plan", lambda _: {
         "mode": "launcher", "spawn": ["acct-2"], "enter": True})
-    monkeypatch.setattr(bootstrap, "spawn",
-                        lambda ident, enter=False: calls.append((ident, enter)) or True)
+    monkeypatch.setattr(
+        bootstrap, "spawn",
+        lambda ident, enter=False, accounts=False:
+        calls.append((ident, enter, accounts)) or True)
     assert entry.main(["prog"]) == 0
-    assert calls == [("acct-2", True)]
+    assert calls == [("acct-2", True, False)]
 
 
 # ---------------------------------------------------------------- 开机自启

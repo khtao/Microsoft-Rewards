@@ -1,6 +1,7 @@
 """托盘动作与主界面入口一一对应。无 Qt 时做 AST 静态检查。
 
-按需求托盘只保留 4 项：显示主页面 / 立即同步 / 自动完成任务 / 退出。
+顶部是当前账户昵称（只读标题、不可点）与分隔线；下面仍只保留 4 个
+动作项：显示主页面 / 立即同步 / 自动完成任务 / 退出。
 """
 from __future__ import annotations
 
@@ -22,6 +23,9 @@ def test_tray_menu_has_exactly_four_items():
     # ast.walk 是 BFS，不保源码顺序；按行号还原菜单真实顺序
     labels = [text for _line, text in sorted(found)]
     assert labels == ["显示主页面", "立即同步", "自动完成任务", "退出"]
+    assert "self._tray_title = menu.addAction(instance_label())" in source
+    assert "self._tray_title.setEnabled(False)" in source
+    assert "menu.addSeparator()" in source
     assert "复制一个搜索词" not in source
     assert "停止继续打开" not in source
     assert "act_stop_open" not in source
@@ -84,7 +88,10 @@ def test_tray_menu_interactions_with_qt(tmp_path, monkeypatch):
     app.notifier = StubNotifier()
     app._build_tray()
     actions = [a for a in app._tray_menu.actions() if not a.isSeparator()]
-    assert [a.text() for a in actions] == ["显示主页面", "立即同步", "自动完成任务", "退出"]
+    from rewards_assistant.core.config import instance_label
+    assert [a.text() for a in actions] == [
+        instance_label(), "显示主页面", "立即同步", "自动完成任务", "退出"]
+    assert not actions[0].isEnabled(), "昵称只是只读标题，不可点"
     by_text = {a.text(): a for a in actions}
     by_text["立即同步"].trigger()
     assert calls.pop() == "sync"
@@ -99,7 +106,7 @@ def test_tray_menu_interactions_with_qt(tmp_path, monkeypatch):
     # 自动运行期间：菜单项变「停止自动运行」，点击只停止、绝不再次启动
     monkeypatch.setattr(app, "auto_running", lambda: True)
     app.update_tray_actions()
-    stopped = app._tray_menu.actions()[2]
+    stopped = app._tray_menu.actions()[4]
     assert stopped.text() == "停止自动运行"
     stopped.trigger()
     assert calls.pop() == "stop"
@@ -107,6 +114,6 @@ def test_tray_menu_interactions_with_qt(tmp_path, monkeypatch):
     app.window.act_sync.setEnabled(True)
     monkeypatch.setattr(app, "auto_running", lambda: False)
     app.update_tray_actions()
-    assert app._tray_menu.actions()[2].text() == "自动完成任务"
+    assert app._tray_menu.actions()[4].text() == "自动完成任务"
     app.tray.hide()
     app.window.close()

@@ -253,19 +253,19 @@ QLabel#statValue {{ color: {c['text']}; font-size: 22px; font-weight: 700; }}
 QLabel#statLabel {{ color: {c['text_sub']}; font-size: 12px; }}
 /* 账户切换页：扁平卡片、彩色操作键、细边返回键，无投影 / 无渐变 */
 QLabel#acctName {{ color: {c['text']}; background: transparent; }}
-QFrame#acctFooter {{
-    background: {c['card_alt']}; border: 1px solid {c['border']};
-    border-radius: 12px;
+/* 列表末尾「+」与「打开」是两个分开的按键，共用同一套蓝底白字样式 */
+QPushButton#acctAdd, QPushButton#acctOpen {{
+    background: {c['hero_blue']}; color: #ffffff; border: none;
+    border-radius: 10px; padding: 0px; font-size: 13px; font-weight: 600;
+}}
+QPushButton#acctAdd:hover, QPushButton#acctOpen:hover {{
+    background: {c['primary_hover']};
+}}
+QPushButton#acctAdd:disabled, QPushButton#acctOpen:disabled {{
+    background: {c['primary_soft']}; color: {c['text_muted']};
 }}
 /* 关于卡片：版本号一行略突出，其余说明沿用 13px 正文配色 */
 QLabel#aboutVersion {{ color: {c['text']}; font-size: 14px; font-weight: 700; }}
-/* 账户卡下方的「+」：代替原来的创建账户分页 */
-QPushButton#acctAdd {{
-    background: {c['card_alt']}; color: {c['primary']};
-    border: 1px solid {c['border']};
-    border-radius: 12px; font-size: 20px; font-weight: 600;
-}}
-QPushButton#acctAdd:hover {{ border-color: {c['primary']}; background: {c['primary_soft']}; }}
 QLabel#acctState {{ background: transparent; }}
 /* 卡片最右侧：淡蓝 / 淡红底 + 同色文字与细边，图标与文字一眼能对上 */
 QPushButton#acctCardBtn {{
@@ -286,27 +286,17 @@ QToolButton#acctLook {{
 }}
 QToolButton#acctLook:checked {{ border-color: {c['primary']}; }}
 QWidget#acctEditor {{ background: transparent; }}
-/* 账号设置入口沿用轻量按钮；账户页顶部返回键同样是扁平细边块 */
+/* 账号设置入口与内联编辑器的取消键沿用扁平细边块 */
 QPushButton#acctBack {{
     background: transparent; color: {c['text_sub']}; border: 1px solid {c['border']};
     border-radius: 10px; padding: 8px; font-size: 13px;
 }}
 QPushButton#acctBack:hover {{ border-color: {c['primary']}; color: {c['primary']}; }}
-QPushButton#acctBack[hero="true"] {{
-    background: {c['card']}; color: {c['text_sub']};
-    border: 1px solid {c['border']};
-    border-radius: 10px; padding: 8px 14px; font-size: 13px; font-weight: 600;
-}}
-QPushButton#acctBack[hero="true"]:hover {{
-    border-color: {c['primary']}; color: {c['primary']};
-}}
 QPushButton#seg {{
     border: none; background: transparent; color: {c['text_sub']};
     border-radius: 8px; padding: 6px 10px; font-size: 13px;
 }}
-/* 环境行按钮：紧凑内边距，保证「删除账号」等四字文案完整显示。 */
-QPushButton#envBtn {{ padding: 5px 8px; font-size: 13px; }}
-/* 积分日历月份导航：两端按钮到边界即禁用，浅色/深色都随主题取色 */
+/* 积分日历月份导航：两端按钮到边界即禁用；两个页面返回键同用此样式 */
 QPushButton#calNavBtn {{
     padding: 0px; font-size: 13px; font-weight: 600; border-radius: 8px;
 }}

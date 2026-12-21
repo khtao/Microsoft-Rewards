@@ -83,15 +83,15 @@ def test_language_change_from_settings_rebuilds_account_page(qapp):
     win = ModernMainWindow(settings=Settings(), store=Store())
     win.set_pref("ui_language", "中文")
     assert win.stack.currentWidget() is win.account_page
-    assert win.account_page.back_btn.text() == "←  返回"
+    assert win.account_page.back_btn.text() == "‹"
 
     win.set_pref("ui_language", "English")
     assert win.settings.get("ui_language") == "English"
     assert win.lang == "en"
     assert win.account_page.lang == "en"
     assert win.stack.currentWidget() is win.account_page
-    assert win.account_page.back_btn.text() == "←  Back"
-    assert win.account_page.enter_btn.text() == "Enter account  ▶"
+    assert win.account_page.back_btn.text() == "‹"
+    assert win.account_page.enter_btn.text() == "Open"
     assert win.settings_page.lang_seg.value() == "English"
     assert not hasattr(win.account_page, "lang_seg")
     assert getattr(win, "_hsa_fade", None) is None, \
@@ -102,8 +102,8 @@ def test_language_change_from_settings_rebuilds_account_page(qapp):
 def test_chinese_default_wording_and_count(qapp):
     page = _page()
     assert page.lang == "zh"
-    assert page.back_btn.text() == "←  返回"
-    assert page.enter_btn.text() == "进入账户  ▶"
+    assert page.back_btn.text() == "‹"
+    assert page.enter_btn.text() == "打开"
     from PySide6.QtWidgets import QLabel
     card_labels = [w.text() for w in page._cards[0].findChildren(QLabel)]
     assert "自动登录" in card_labels, "自动登录挪到账号图标下方"
@@ -119,8 +119,8 @@ def test_english_copy_is_applied_from_window_language(qapp):
     """账号页只读窗口语言；英文文案、计数、确认框一起切换。"""
     page = _page(SimpleNamespace(lang="en"))
     assert page.lang == "en"
-    assert page.back_btn.text() == "←  Back"
-    assert page.enter_btn.text() == "Enter account  ▶"
+    assert page.back_btn.text() == "‹"
+    assert page.enter_btn.text() == "Open"
     assert page.count_label.text() == "1 accounts"
     assert all(b == ["Manage", "Delete"] for b in _card_buttons(page))
     assert page.editor.name_edit.placeholderText() == "Account name"
@@ -145,7 +145,7 @@ def test_set_language_is_passive_only(qapp):
     page.set_language("en")
     assert calls == []
     assert not hasattr(page, "lang_seg")
-    assert page.back_btn.text() == "←  Back"
+    assert page.back_btn.text() == "‹"
     assert page.count_label.text() == "1 accounts"
     page.deleteLater()
 
@@ -161,7 +161,7 @@ def test_i18n_tables_stay_in_sync():
     assert _t("en", "count", n=3) == "3 accounts"
     assert _t("en", "delete_q1", label="Work").endswith("cannot be undone.")
     assert _t("zh", "not_a_key") == "not_a_key"
-    assert _t("xx", "enter") == "进入账户  ▶"
+    assert _t("xx", "enter") == "打开"
 
 
 def test_english_status_and_confirmations(qapp, monkeypatch):
@@ -196,7 +196,7 @@ def test_no_shadow_or_gradient_anywhere(qapp):
     assert "qlineargradient" not in css
     p = _page()
     widgets = [p.back_btn, p.count_label, *p._cards, p.add_btn,
-               p.footer, p.enter_btn, p.status]
+               p.enter_btn, p.status]
     assert all(w.graphicsEffect() is None for w in widgets), \
         "扁平化页面不应有任何图形特效（动画的淡入 effect 另行登记）"
     p.deleteLater()
@@ -214,13 +214,14 @@ def test_layout_is_grouped_into_flat_sections(qapp):
     assert p.count_label.objectName() == "tiny"
     body = outer.itemAt(1).layout()
     assert isinstance(body.itemAt(0).widget(), QScrollArea)
-    assert body.itemAt(1).widget() is p.footer
-    assert p.footer.objectName() == "acctFooter"
-    assert p.enter_btn.parent() is p.footer
-    # footer 里只剩进入按钮，不再有「进入账号旁边」的自动登录开关
-    from PySide6.QtWidgets import QAbstractButton, QLabel
-    assert p.footer.findChildren(QAbstractButton) == [p.enter_btn]
-    assert not p.footer.findChildren(QLabel)
+    assert body.count() == 1, "内容区只有滚动区，没有固定底部操作区"
+    assert not hasattr(p, "footer")
+    # 「+」「打开」是同一行里两个分开的按键，不在 cards_lay 的直接子项里
+    assert p.enter_btn.parent() is p.cards_host
+    assert p.enter_btn not in [p.cards_lay.itemAt(i).widget()
+                              for i in range(p.cards_lay.count())]
+    from PySide6.QtWidgets import QLabel
+    assert p.enter_btn.objectName() == "acctOpen"
     assert not hasattr(p, "auto_login_sw") and not hasattr(p, "auto_label")
     # 卡片内：3 列 × 2 行网格，无分隔线
     from PySide6.QtWidgets import QGridLayout
@@ -234,8 +235,9 @@ def test_layout_is_grouped_into_flat_sections(qapp):
     assert first.itemAt(1).widget() is card.findChildren(QLabel)[0], \
         "头像在首列第一项"
     assert grid.itemAtPosition(1, 0).layout() is first, "首列跨两行"
-    assert grid.itemAtPosition(0, 1).layout() is not None, "昵称 + 积分在 (0,1)"
-    assert grid.itemAtPosition(1, 1).widget().objectName() == "acctState"
+    assert grid.itemAtPosition(0, 1).layout() is not None, "圆点 + 昵称 + 积分在 (0,1)"
+    bottom = grid.itemAtPosition(1, 1).layout()
+    assert bottom is not None and bottom.itemAt(1).widget().objectName() == "acctState"
     btns = [grid.itemAtPosition(r, 2).widget() for r in (0, 1)]
     assert [b.property("kind") for b in btns] == ["manage", "delete"]
     assert not hasattr(card, "divider"), "参考截图没有分隔线"
@@ -377,7 +379,7 @@ def test_bottom_row_shares_one_baseline(qapp):
     for card in p._cards:
         grid = card.layout()
         _, _, label = _first_column_items(card)
-        state = grid.itemAtPosition(1, 1).widget()
+        state = grid.itemAtPosition(1, 1).layout().itemAt(1).widget()
         delete_btn = grid.itemAtPosition(1, 2).widget()
         assert state.objectName() == "acctState"
         assert delete_btn.property("kind") == "delete"
@@ -401,10 +403,13 @@ def test_middle_column_shares_one_left_edge(qapp):
     QApplication.processEvents()
     for card in p._cards:
         grid = card.layout()
-        info = grid.itemAtPosition(0, 1).layout()
+        upper = grid.itemAtPosition(0, 1).layout()
+        assert upper is not None and upper.count() == 2
+        assert upper.itemAt(0).widget() is card.current_dot
+        info = upper.itemAt(1).layout()
         assert info is not None and info.count() == 3
         name, pts = info.itemAt(0).widget(), info.itemAt(1).widget()
-        state = grid.itemAtPosition(1, 1).widget()
+        state = grid.itemAtPosition(1, 1).layout().itemAt(1).widget()
         assert name.objectName() == "acctName" and pts.objectName() == "body"
         assert state.objectName() == "acctState"
         assert len({name.geometry().left(), pts.geometry().left(),
@@ -482,7 +487,7 @@ def test_enter_widgets_follow_visual_order(qapp):
     items = p.enter_widgets()
     assert items[:2] == [p.back_btn, p.count_label]
     assert items[2:2 + len(p._cards)] == p._cards
-    assert items[-3:] == [p.add_btn, p.footer, p.status]
+    assert items[-3:] == [p.add_btn, p.enter_btn, p.status]
     assert all(isinstance(w, QWidget) for w in items)
     assert len(items) == len(set(map(id, items))), "同一控件不重复淡入"
     assert [vm.stagger_delay(i) for i in range(len(items))] == \

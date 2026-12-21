@@ -138,5 +138,5 @@ def test_scroll_anchor_is_wired_into_both_refresh_paths():
     body = WIN_SRC.split("def refresh_times", 1)[1].split("def set_calendar", 1)[0]
     assert "bar = self._scroll.verticalScrollBar()" in body
     assert "QTimer.singleShot(0, lambda: self._restore_scroll(bar, pos))" in body
-    sync = WIN_SRC.split("def sync_from_settings", 1)[1].split("def refresh_instances", 1)[0]
+    sync = WIN_SRC.split("def sync_from_settings", 1)[1].split("def current_search_rounds", 1)[0]
     assert "QTimer.singleShot(0, lambda: self._restore_scroll(bar, pos))" in sync

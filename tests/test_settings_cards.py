@@ -2,7 +2,7 @@
 """设置页七个统一 Card、字号与按钮字号一致的契约。
 
 「本机账号」不单独成卡，删除账号与删除环境两个入口都放在当前环境那一行；
-07 关于卡片展示版本、功能与版权，正文、分组标题与所有按键统一 13px。
+06 关于卡片展示版本、功能与版权，正文、分组标题与所有按键统一 13px。
 """
 from __future__ import annotations
 
@@ -17,19 +17,25 @@ ROOT = Path(__file__).resolve().parents[1]
 
 # ---------------------------------------------------------------- 设置页样式
 
-def test_settings_page_has_seven_uniform_cards_and_no_account_card():
+def test_settings_page_has_six_uniform_cards_and_no_env_card():
     src = (ROOT / "rewards_assistant" / "ui" / "main_window.py").read_text("utf-8")
     seg = src[src.index("class SettingsPage(QWidget):"):
               src.index("class _AccountFacade:")]
-    assert seg.count('Card(number="') == 7
-    for number in ("05", "06", "07"):
+    assert seg.count('Card(number="') == 6
+    for number in ("01", "02", "03", "04", "05", "06"):
         assert f'Card(number="{number}"' in seg
+    assert 'Card(number="07"' not in seg, "运行环境卡已删除，关于卡顺延为 06"
     assert 'tr(lang, "about")' in seg
     assert "APP_VERSION" in seg
     assert 'QFrame()' not in seg, "所有设置模块都必须是 Card"
     assert 'setObjectName("flat")' not in seg
     assert 'acct = QFrame()' not in seg and 'account_state' not in seg
     assert 'acct_title' not in seg and 'acct_hint' not in seg
+    assert 'tr(lang, "instance_title")' not in seg and "env_rows" not in seg
+    assert seg.index("lay.addWidget(about)") < seg.index(
+        "self.account_settings_btn = QPushButton") < seg.index(
+        'b1 = QPushButton(tr(lang, "export_logs")'), \
+        "账户设置键在关于卡下、导出日志上方"
 
 
 def test_hint_small_text_removed_and_buttons_unified():
@@ -44,49 +50,33 @@ def test_hint_small_text_removed_and_buttons_unified():
     assert "border-radius: 8px; padding: 6px 10px; font-size: 13px;" in css
 
 
-def test_delete_account_button_only_on_current_environment_row(monkeypatch, tmp_path):
-    from PySide6.QtWidgets import QApplication, QPushButton, QLabel, QCheckBox
+def test_environment_card_removed_and_account_settings_above_export(monkeypatch,
+                                                                    tmp_path):
+    """运行环境卡已删除；账号设置键在关于卡下、导出日志上方。"""
+    from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout
 
     monkeypatch.setenv("MS_REWARDS_HOME", str(tmp_path / "data"))
     monkeypatch.setenv("MS_REWARDS_INSTANCE", "default")
     from rewards_assistant.core import instances
-    instances.ensure_current_meta()   # 全独立布局下 default 也要有 meta
+    instances.ensure_current_meta()
     instances.create_instance("khtao", "zh")
-
-    def widgets_of(layout):
-        out = []
-        for i in range(layout.count()):
-            item = layout.itemAt(i)
-            w = item.widget()
-            if w is not None:
-                out.append(w)
-            elif item.layout() is not None:
-                out.extend(widgets_of(item.layout()))
-        return out
-
     QApplication.instance() or QApplication([])
     w = ModernMainWindow(settings=Settings())
     p = w.settings_page
-    # 每个账号一个外层布局：名称/按钮行；自动登录统一由账户切换页卡片控制
-    layouts = [p.env_rows.itemAt(i).layout()
-               for i in range(p.env_rows.count())]
-    assert len(layouts) == 2
-    for lay in layouts:
-        items = widgets_of(lay)
-        texts = [x.text() for x in items if isinstance(x, QPushButton)]
-        labels = [x.text() for x in items if isinstance(x, QLabel)]
-        checks = [x.text() for x in items if isinstance(x, QCheckBox)]
-        assert not checks, "自动登录已移除，设置页不再有复选框"
-        if any("当前" in x for x in labels):
-            assert "删除账号" in texts, texts
-            assert "删除环境" in texts, "当前账号与其它账号一样可删"
-        else:
-            assert "删除账号" not in texts and "删除环境" not in texts, texts
-        # 名称只显示可读名称，不带括号里的实例 id。
-        for lab in labels:
-            assert "(default)" not in lab and "  (" not in lab, labels
-        # 2.6 起不再有「设为默认」按钮 / 「默认」状态标签
-        assert "设为默认" not in texts and "默认" not in " ".join(labels), texts
+    assert not hasattr(p, "env_rows")
+    assert "运行环境" not in [x.text() for x in p.findChildren(QLabel)]
+    lay = p.layout().itemAt(0).widget().widget().layout()
+    assert isinstance(lay, QVBoxLayout)
+    children = [lay.itemAt(i).widget() for i in range(lay.count())]
+    i_btn = children.index(p.account_settings_btn)
+    # 关于卡紧邻在按键之前，导出 / 抓取的工具行紧随其后
+    assert i_btn > 0 and lay.itemAt(i_btn - 1).widget() is not None
+    tools = lay.itemAt(i_btn + 1).layout()
+    assert tools is not None
+    texts = [tools.itemAt(i).widget().text() for i in range(tools.count())
+             if tools.itemAt(i).widget() is not None]
+    assert "导出日志" in texts
+    assert p.account_settings_btn.text() == "账号设置"
 
 
 def test_settings_input_controls_share_the_body_font_size(monkeypatch, tmp_path):
@@ -178,7 +168,7 @@ def test_card_number_tag_uses_rgba_instead_of_8digit_hex():
 
 
 def test_about_card_shows_version_features_and_copyright(qapp):
-    """07 卡片：版本取单一真源，功能 / 版权 / 商标都是只读文字。"""
+    """06 卡片：版本取单一真源，功能 / 版权 / 商标都是只读文字。"""
     from PySide6.QtWidgets import QLabel, QPushButton
     from rewards_assistant.core.config import APP_VERSION
     from rewards_assistant.ui.widgets import Card
@@ -212,9 +202,9 @@ def test_about_i18n_covers_both_languages():
 def test_i18n_full_button_labels():
     assert vm.tr("zh", "account_delete_short") == "删除账号"
     assert vm.tr("en", "account_delete_short") == "Delete account"
-    assert vm.tr("zh", "instance_delete") == "删除环境"
-    assert vm.tr("zh", "instance_open") == "打开"
-    assert vm.tr("zh", "instance_current") == "当前"
+    for key in ("instance_delete", "instance_open", "instance_current",
+                "instance_title"):
+        assert vm.tr("zh", key) == key, "运行环境卡专用文案键已清理"
 
 
 def test_settings_body_font_is_the_appearance_card_size():
@@ -230,7 +220,7 @@ def test_settings_body_font_is_the_appearance_card_size():
               win.index("class _AccountFacade:")]
     assert 'setObjectName("tiny")' not in seg
     assert "font-size:11px" not in seg and "font-size:12px" not in seg
-    assert seg.count('setObjectName("body")') >= 5
+    assert seg.count('setObjectName("body")') >= 4
 
 
 def test_theme_body_rule_exists_in_both_schemes():

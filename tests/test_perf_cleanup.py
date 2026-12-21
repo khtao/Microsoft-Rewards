@@ -161,9 +161,9 @@ def test_single_log_file_still_holds_after_optimization(tmp_path, monkeypatch):
 # ---------------------------------------------------------------- 5. 版本
 
 def test_version_is_2_6_5():
-    assert config.APP_VERSION == "2.6.5"
-    assert _src("MSRewardsAssistant.spec").count("APP_VERSION = '2.6.5'") == 1
-    assert '#define MyAppVersion "2.6.5"' in _src("installer/setup.iss")
-    assert "$VersionExpected = '2.6.5'" in _src("installer/verify_setup.ps1")
+    assert config.APP_VERSION == "2.6.7"
+    assert _src("MSRewardsAssistant.spec").count("APP_VERSION = '2.6.7'") == 1
+    assert '#define MyAppVersion "2.6.7"' in _src("installer/setup.iss")
+    assert "$VersionExpected = '2.6.7'" in _src("installer/verify_setup.ps1")
 
 
