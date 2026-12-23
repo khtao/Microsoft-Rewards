@@ -27,17 +27,11 @@ from rewards_assistant.core import debug_log
 from rewards_assistant.automation.engines import ENGINES, resolve_engine, run_search
 from rewards_assistant.automation.human import Budget, Human
 from rewards_assistant.core.trends import Keyword, get_keyword_pool
-from rewards_assistant.core.config import search_log_path
 from rewards_assistant.automation.timing import jitter, ms_text
 
 
-def default_log_path() -> str:
-    """行为日志落在当前实例目录；多开时各写各的，不串号。"""
-    return str(search_log_path())
-
-
-# 不在启动目录写日志；系统登录后自启动时 CWD 常常不可写，
-# 运行期统一用 default_log_path() 动态解析。
+# 行为日志统一由 debug_log.write_action() 落到当前周的唯一日志，
+# 本模块不再持有文件句柄，也不在启动目录写任何文件。
 
 # ------------------------------------------------------------------ 数据结构
 @dataclass(slots=True)
@@ -92,20 +86,19 @@ class SearchReport:
 
 
 class ActionLogger:
-    """行为日志（JSONL），方便和自家反作弊日志按时间戳对齐比对。"""
+    """结构化事件收集器：每条事件经 debug_log 只落盘一次。
+
+    不再自己 open 日志文件；``path`` 参数是旧版调用点的兼容占位，
+    一律忽略。``callback`` 只用于界面进度与单测收集，不重复写日志。
+    """
 
     def __init__(self, path: Path | None, sid: str, verbose: bool = True,
                  callback=None):
-        self.path = Path(path) if path else None
         self.sid = sid
         self.verbose = verbose
         self.callback = callback
         self.t0 = time.time()
-        self.fp = None
         self.sink = None                       # 当前轮的事件收集器
-        if self.path:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.fp = open(self.path, "a", encoding="utf-8")
         self.log("session_start", f"sid={sid}")
 
     def __call__(self, action: str, detail: str = "", **kw):
@@ -117,11 +110,8 @@ class ActionLogger:
             "detail": detail,
         }
         rec.update({k: v for k, v in kw.items() if v is not None})
-        if self.fp:
-            # 与 debug_log 共用一个文件，ACTION 前缀让 action_log_view() 能还原
-            # 结构化 JSONL；磁盘上不再多出 search_actions.jsonl。
-            self.fp.write("ACTION " + json.dumps(rec, ensure_ascii=False) + "\n")
-            self.fp.flush()
+        # 唯一落盘入口：与所有其它记录共用当前周的那一份日志。
+        debug_log.write_action(rec)
         if self.sink is not None:
             self.sink.append(rec)
         if self.callback:
@@ -138,9 +128,6 @@ class ActionLogger:
         """失败时必须写明原因，避免「浏览器启动失败」看起来像正常收尾。"""
         detail = status if not reason else f"{status}: {reason}"
         self("session_end", detail)
-        if self.fp:
-            self.fp.close()
-            self.fp = None
 
 
 # ------------------------------------------------------------------ 关键词
@@ -194,7 +181,7 @@ def run_human_search(
         session_chain: bool = True,
         reuse_serp: bool = True,
         audit_requests: bool = False,
-        log_file: str | None = None,
+        log_file: str | None = None,   # 旧调用点兼容占位，不再落盘
         log_callback=None,
         stop_check=None,
         verbose: bool = True,
@@ -209,6 +196,7 @@ def run_human_search(
 
     参数
     ----
+    log_file          : 旧版行为日志路径，兼容占位、已忽略；事件统一进周日志
     repeat            : 搜索轮数（重复次数），默认统一 20 次，与拟人强度无关
     keywords          : 额外自定义关键词，与实时热搜混合
     keyword_sources   : 热搜来源，见 trends.HTTP_SOURCES
@@ -227,7 +215,6 @@ def run_human_search(
     """
     if repeat < 1:
         raise ValueError("repeat 必须 >= 1")
-    log_file = log_file or default_log_path()
     # 只保留 Bing：历史配置里的 baidu / both 会被收敛掉，不报错
     engines = tuple(dict.fromkeys(resolve_engine(e) for e in (engines or ("bing",))))
     if len(engines) > 1:
@@ -238,7 +225,7 @@ def run_human_search(
     t_start = time.time()
     report = SearchReport(
         sid=sid, started_at=datetime.now().isoformat(timespec="milliseconds"))
-    logger = ActionLogger(log_file, sid, verbose=verbose, callback=log_callback)
+    logger = ActionLogger(None, sid, verbose=verbose, callback=log_callback)
     human = Human(level=level, seed=seed)
     human.rng = rng                                  # 与计划共用随机源，便于复现
 
@@ -481,7 +468,6 @@ def run_human_search(
             logger.close("error", why)
         else:
             logger.close("ok")
-        report.log_path = str(Path(log_file).resolve()) if log_file else ""
         try:
             from rewards_assistant.automation import fingerprint as _fpmod
             from rewards_assistant.automation import geo as _geomod
@@ -505,8 +491,6 @@ def run_human_search(
     if verbose:
         print(f"\n完成：成功 {report.ok_count} / 失败 {report.fail_count}，"
               f"点击结果 {report.clicked_count} 次，用时 {ms_text(report.total_seconds)}s")
-        if report.log_path:
-            print(f"行为日志：{report.log_path}")
     return report
 
 

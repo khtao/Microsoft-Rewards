@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import gc
+import re
 import sys
 import threading
 from datetime import datetime, timedelta
@@ -46,6 +47,29 @@ from rewards_assistant.ui.icons import app_icon
 from rewards_assistant.ui.login_dialog import LoginDialog
 # 实际监听一律走 ``single_instance_key()``，让不同环境各有自己的 IPC
 # 通道、可同时运行。
+
+# 唤醒 / 休眠值守时网络常常还没就绪：这类错误只是「服务端暂时不可用」，
+# 不是登录失效。不弹系统通知、不改登录状态，按退避静默重试即可。
+TRANSIENT_SYNC_MARKERS = (
+    "超时", "429", "5xx", "暂时不可用", "网络或服务异常",
+    "不是登录失效", "稍后重试", "页面返回空内容",
+    "timeout", "timed out", "connection", "temporarily unavailable",
+)
+WAKE_NETWORK_GRACE_SEC = 60
+SYNC_RETRY_DELAYS_SEC = (30, 120, 300)
+# HTTP 408 / 429 / 5xx 这类纯数字状态码，文案里未必带「429」字面以外的描述
+_TRANSIENT_STATUS_RE = re.compile(r"\b(?:408|429|5\d{2})\b")
+
+
+def is_transient_sync_error(message: str) -> bool:
+    """网络超时 / 429 / 5xx / 服务暂时不可用：与「未登录」严格区分。"""
+    text = str(message or "")
+    if any(k in text for k in ("未登录", "会话已过期", "会话不可用", "Cookie")):
+        return False
+    low = text.lower()
+    return (bool(_TRANSIENT_STATUS_RE.search(text))
+            or any(k.lower() in low for k in TRANSIENT_SYNC_MARKERS))
+
 
 def _set_win_app_id() -> None:
     """Windows 下给进程设置 AppUserModelID；多开时按实例区分通知来源。"""
@@ -97,6 +121,10 @@ class Application(QObject):
         # 窗口可能在调度器建好前就保存设置；先给安全默认值。
         self._fired: set = set()
         self._next_sync: Optional[datetime] = None
+        # 跨天唤醒后网络往往还没就绪：宽限期内不发起自动同步，避免刚恢复
+        # 就撞上超时 / 429 / 5xx。短暂失败按退避静默重试，不弹通知。
+        self._wake_grace_until: Optional[datetime] = None
+        self._sync_retry = 0
         self._last_points: Optional[int] = None
         self._last_done_notified_day = ""
         self._after_sync: set[str] = set()
@@ -923,14 +951,8 @@ class Application(QObject):
             pass
 
     def _claim_log(self, message: str) -> None:
-        """只写运行日志，不弹 toast、不改状态行、不动任务数据。"""
+        """只写一条运行日志，不弹 toast、不改状态行、不动任务数据。"""
         self._log(message)
-        try:
-            win = getattr(self, "window", None)
-            if win is not None:
-                win.log(message)
-        except Exception:
-            pass
 
     def open_claim_page(self) -> None:
         """点「可领取」卡：再校验一次 → 后台打开**本实例账号**的官网领取页。
@@ -1023,6 +1045,11 @@ class Application(QObject):
             if auto:
                 return
             self._wake_from_sleep(show=False)
+        # 刚跨天唤醒时网络常未就绪，宽限期内一律不做自动同步。
+        grace = getattr(self, "_wake_grace_until", None)
+        if auto and grace is not None and datetime.now() < grace:
+            return
+        self._sync_auto = bool(auto)
         if getattr(self, "_syncing", False):
             if not auto:
                 self._toast("同步正在进行中，请稍候…")
@@ -1053,6 +1080,8 @@ class Application(QObject):
 
     def _on_sync_ok(self, payload: dict) -> None:
         self._syncing = False
+        self._sync_retry = 0
+        self._wake_grace_until = None
         # 「距上次同步过近」的跳过不带新页面，保留上一次的可信标记；
         # 只有真正完成一次同步才刷新「最近同步时间」。
         if not payload.get("skipped"):
@@ -1107,26 +1136,51 @@ class Application(QObject):
 
     def _on_sync_fail(self, message: str) -> None:
         self._syncing = False
-        debug_log.error("sync", "同步失败", detail=message)
-        sync_state.record(False, message)
         # 读取不完整 / 未登录 / 网络异常：本地可领取值只是旧快照，卡片无动作。
         self._last_sync_ok = False
         self._sync_enrich_current = False
         self._after_sync.clear()
-        self.window.update_running_state()
-        # 状态行只放一句可操作的中文；完整原因仍写入日志、通知与登录状态判断。
+        win = getattr(self, "window", None)
+        transient = is_transient_sync_error(message)
+        if transient:
+            # 超时 / 429 / 5xx / 服务暂时不可用不是登录失效。低内存休眠与
+            # 刚唤醒时最容易撞上：只写一条 WARN，不弹通知、不改登录状态、
+            # 不重复写 INFO 流水，按退避静默重试，等下一个定时周期兜底。
+            debug_log.warn("sync", "同步暂时不可用，稍后自动重试", detail=message)
+            if win is not None:
+                win.update_running_state()
+                win.set_busy(False, "")
+            sched = getattr(self, "_schedule_sync_retry", None)
+            if callable(sched):
+                sched()
+            return
+        debug_log.error("sync", "同步失败", detail=message)
+        sync_state.record(False, message)
         brief = ("未登录或会话已过期，请重新登录"
                  if any(k in message for k in ("未登录", "会话", "Cookie"))
                  else "同步失败，请稍后重试")
-        self.window.set_busy(False, brief)
+        if win is not None:
+            win.update_running_state()
+            win.set_busy(False, brief)
         self._log(message)
         if "Cookie" in message or "未登录" in message or "会话" in message:
             self.set_login_status("未登录或会话已过期", False)
         else:
             self.set_login_status("网络或服务异常（保留登录状态）", None)
-        # 登录失效 / 网络或服务异常属于严重错误：即使消息通知关闭也提醒，
-        # 否则用户只会看到界面停在旧数据，不知道同步已经失败。
+        # 登录失效属于严重错误：即使消息通知关闭也提醒，否则用户只会看到
+        # 界面停在旧数据，不知道同步已经失败。
         self._toast(message, severe=True)
+
+    def _schedule_sync_retry(self) -> None:
+        """瞬时失败后按 30s / 120s / 300s 退避，最多三轮，全程静默。"""
+        n = int(getattr(self, "_sync_retry", 0))
+        if n >= len(SYNC_RETRY_DELAYS_SEC):
+            debug_log.warn("sync", "自动同步重试次数用尽，等待下一个定时周期")
+            return
+        delay = SYNC_RETRY_DELAYS_SEC[n]
+        self._sync_retry = n + 1
+        self._next_sync = datetime.now() + timedelta(seconds=delay)
+        QTimer.singleShot(delay * 1000, lambda: self.sync_now(auto=True))
 
     def check_login_status(self) -> None:
         self.set_login_status("检测中…", None)
@@ -1255,8 +1309,8 @@ class Application(QObject):
     def _log(self, message: str) -> None:
         """日志是启动期的总闸门，绝不能因为控制台编码不支持中文而中断。
 
-        同时写进唯一的 debug.log：同步失败、自动运行统计、定时触发等控制器
-        状态此前只出现在控制台，导出的 run.log 视图里完全看不到。落盘失败
+        同时写进当前周的唯一日志：同步失败、自动运行统计、定时触发等控制器
+        状态此前只出现在控制台，排查时完全看不到。落盘失败
         不能影响业务，也不影响控制台输出。
         """
         line = f"[{datetime.now():%H:%M:%S}] {message}"
@@ -1415,9 +1469,15 @@ class Application(QObject):
         self._today = datetime.now().date()
         self._fired.clear()
         self._next_sync = None
+        self._sync_retry = 0
+        # 刚恢复时系统网络 / DNS 常未就绪，500ms 立刻同步几乎必然撞上
+        # 超时、429、5xx。给一段宽限，期间 _tick 与 sync_now 都不发自动同步。
+        self._wake_grace_until = (datetime.now()
+                                  + timedelta(seconds=WAKE_NETWORK_GRACE_SEC))
         interval = int(self.settings.get("sync_interval_minutes") or 0)
         if interval:
-            self._next_sync = datetime.now() + self._next_sync_delay(interval)
+            self._next_sync = (self._wake_grace_until
+                               + self._next_sync_delay(interval))
         self._ensure_window()
         self._build_tray()
         self._migrate_labels()
@@ -1425,8 +1485,9 @@ class Application(QObject):
         self.window.refresh_all()
         if show or self.tray is None:
             self.window.show()
-        # 次日恢复后同步一次当前积分，无须等待定时间隔。
-        QTimer.singleShot(500, lambda: self.sync_now(auto=True))
+        # 宽限结束后才补一次当前积分；届时仍失败也只会静默退避重试。
+        QTimer.singleShot(WAKE_NETWORK_GRACE_SEC * 1000,
+                          lambda: self.sync_now(auto=True))
         self._log("已跨天唤醒并恢复托盘")
 
     def quit(self) -> None:

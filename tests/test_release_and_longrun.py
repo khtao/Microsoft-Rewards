@@ -20,25 +20,48 @@ def _src(rel: str) -> str:
 
 # ---------------------------------------------------------------- 日志与文件上限
 
-def test_debug_log_rotates_and_never_grows_unbounded(tmp_path, monkeypatch):
+def test_weekly_log_never_grows_unbounded_and_prunes_by_week(tmp_path, monkeypatch):
+    """一周一份、无字节轮转备份；超过一年的按整周删除。"""
+    from datetime import date, timedelta
+
     from rewards_assistant.core import config, debug_log
 
     monkeypatch.setenv("MS_REWARDS_HOME", str(tmp_path))
     config.clear_path_cache()
-    debug_log._log_path_for.cache_clear()
+    debug_log._path_for.cache_clear()
     debug_log._ENABLED = None
 
     chunk = "长期运行压力测试" * 300          # 一条约 2 KiB
-    for i in range(2200):                  # 超过 4 轮 2 MiB 轮转
+    for i in range(2200):
         debug_log.info("longrun", chunk, seq=i)
 
     path = debug_log.debug_log_path()
-    assert path.stat().st_size <= debug_log.MAX_LOG_BYTES
-    backups = sorted(path.parent.glob("debug.log.*"))
-    assert len(backups) == debug_log.MAX_LOG_BACKUPS
+    assert config.WEEK_LOG_RE.match(path.name)
+    assert path.name == config.week_log_name()
+    assert not list(path.parent.glob("debug.log.*")), "不再按字节轮转出备份"
+    assert len(list(path.parent.glob("*.log"))) == 1
     raw = debug_log.read_recent_text()
     assert len(raw.encode("utf-8")) <= debug_log.MAX_LOG_READ_BYTES
     assert "长期运行压力测试" in raw
+
+    # 造出一年前的周文件（按真实周起止日期命名）与一份近期的
+    cutoff = date.today() - timedelta(days=config.LOG_RETENTION_DAYS)
+    old_monday = cutoff - timedelta(days=cutoff.weekday() + 14)
+    for offset in (0, 7):
+        a = old_monday + timedelta(days=offset)
+        b = a + timedelta(days=6)
+        (path.parent / f"{a.isoformat()}_{b.isoformat()}.log").write_text(
+            "old", encoding="utf-8")
+    near_monday = date.today() - timedelta(days=date.today().weekday() + 7)
+    near = path.parent / (f"{near_monday.isoformat()}_"
+                          f"{(near_monday + timedelta(days=6)).isoformat()}.log")
+    near.write_text("recent", encoding="utf-8")
+
+    removed = debug_log.prune_log_files()
+    assert removed == 2
+    assert near.exists(), "一年内的周日志保留"
+    assert path.exists(), "当前周日志绝不删除"
+    assert len(list(path.parent.glob("*.log"))) == 2
     debug_log._ENABLED = None
 
 
@@ -47,7 +70,7 @@ def test_housekeeping_prunes_only_generated_files(tmp_path, monkeypatch):
 
     monkeypatch.setenv("MS_REWARDS_HOME", str(tmp_path))
     config.clear_path_cache()
-    debug_log._log_path_for.cache_clear()
+    debug_log._path_for.cache_clear()
     d = config.data_dir()
     d.mkdir(parents=True, exist_ok=True)
 
@@ -81,7 +104,13 @@ def test_app_runs_daily_housekeeping_and_bounded_log_export():
     assert "daily_housekeeping()" in app
     assert "_housekeeping_timer" in app
     assert "QPixmapCache.clear()" in app and "gc.collect()" in app
-    assert "debug_log.read_recent_text()" in win
+    # 导出 zip 里只有一份周日志：没有 run.log / search_actions.jsonl / README
+    assert 'z.write(dbg, arcname=dbg.name)' in win
+    assert "run_log_view" not in win and "action_log_view" not in win
+    export_body = win.split("def export_logs", 1)[1].split("def capture_html", 1)[0]
+    assert '"README.txt"' not in export_body
+    assert "导出时间" not in export_body
+    assert '"run.log"' not in win
     assert "dbg.read_text" not in win
 
 

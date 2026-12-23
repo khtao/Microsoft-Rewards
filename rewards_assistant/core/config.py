@@ -3,7 +3,7 @@
 **账号完全独立**：数据根目录（如 ``~/.local/share/msrewardsassistant``）
 下**直接**是若干账号目录 ``<id>/``，没有 ``instances/`` 中间层，也没有
 共享指针文件。每个账号——包括 ``default``——地位完全相同，独占自己的
-``rewards.db``（积分 / 设置 / 凭证 / 同步状态 / 缓存）、``debug.log``、
+``rewards.db``（积分 / 设置 / 凭证 / 同步状态 / 缓存）、按周分片的运行日志、
 ``browser_profile/``、自动化快照、XDG 缓存、IPC key 与开机自启项，
 因此可以登录不同的 Microsoft 账号且互不干扰，也都能整体删除。
 
@@ -19,6 +19,7 @@ import json
 import os
 import sys
 import tempfile
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from functools import lru_cache
 import re
@@ -239,14 +240,42 @@ def _settings_path() -> Path:
     return data_dir() / "settings.json"
 
 
+# 运行日志按「本年第几周」分片：一周一份，文件名就是该周周一至周日的
+# 起止日期（ISO 周）。既不产生第二份日志，也不会让单个文件无限增长。
+# 超过一年的按整周删除，不做按字节轮转/备份，避免同一信息存多份。
+LOG_RETENTION_DAYS = 365
+WEEK_LOG_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})_(\d{4}-\d{2}-\d{2})\.log$")
+
+
+def week_bounds(day: Optional[date] = None) -> tuple[date, date]:
+    """所在 ISO 周的周一 / 周日；跨周时自然切到新文件。"""
+    d = day or datetime.now().date()
+    start = d - timedelta(days=d.weekday())
+    return start, start + timedelta(days=6)
+
+
+def week_of_year(day: Optional[date] = None) -> int:
+    """本年第几周（ISO 周序号），用于归档说明与保留期核对。"""
+    return (day or datetime.now().date()).isocalendar()[1]
+
+
+def week_log_name(day: Optional[date] = None) -> str:
+    start, end = week_bounds(day)
+    return f"{start.isoformat()}_{end.isoformat()}.log"
+
+
+def week_log_path(day: Optional[date] = None) -> Path:
+    return data_dir() / week_log_name(day)
+
+
 def log_path() -> Path:
-    """运行日志只有一个文件；保留函数名兼容旧调用点。"""
-    return data_dir() / "debug.log"
+    """当前周的唯一运行日志；保留函数名兼容旧调用点。"""
+    return week_log_path()
 
 
 def search_log_path() -> Path:
-    """行为日志并入同一份 debug.log（以 ACTION 前缀行区分），不再单独落盘。"""
-    return data_dir() / "debug.log"
+    """行为日志并入同一份周日志（ACTION 前缀行），不再单独落盘。"""
+    return week_log_path()
 
 
 def credentials_path() -> Path:
@@ -288,7 +317,7 @@ DEFAULT_SETTINGS = {
     # 趋势图显示天数
     "chart_days": 30,
     "chart_metric": "earned",
-    # DEBUG 级别细目日志（唯一 debug.log）：含异常堆栈与上下文；导出时
+    # DEBUG 级别细目日志（当前周唯一日志）：含异常堆栈与上下文；导出时
     # 日常操作级流水。可用环境变量 MS_REWARDS_DEBUG=0 临时关闭细目。
     "debug_log_enabled": True,
     # 账户与设置中拟人搜索区域的全部表单选项（兼容原独立选项卡）。

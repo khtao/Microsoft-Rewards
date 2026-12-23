@@ -8,7 +8,7 @@
   ``last_sync.json`` 与两个 ``~/.cache`` 文件。凭证仍是 :mod:`credentials`
   产出的**密文 blob** 原样存进去，不解密、不降级安全性。
 * **不存重复信息**：设置只持久化与 ``DEFAULT_SETTINGS`` 不同的差异（delta），
-  默认值由代码提供；运行日志全应用只写 ``debug.log`` 一份。
+  默认值由代码提供；运行日志按周分片，全应用同一时刻只写一份。
 * **常态真的只有一个文件**：``journal_mode=DELETE``。WAL 会在库旁边常驻
   ``-wal`` / ``-shm``；DELETE 只在事务期间短暂出现 ``-journal``，空闲时清掉，
   对本项目「GUI 线程 + 一个同步线程、写事务都很短」的并发量没有实质损失。
@@ -59,9 +59,9 @@ def db_file() -> Path:
 
 
 def debug_file() -> Path:
-    """唯一运行日志；与 debug_log.debug_log_path() 同一个文件。"""
-    from rewards_assistant.core.config import data_dir
-    return Path(data_dir()) / "debug.log"
+    """当前周的唯一运行日志；与 debug_log.debug_log_path() 同一个文件。"""
+    from rewards_assistant.core.config import week_log_path
+    return Path(week_log_path())
 
 
 _kv_ready: set[str] = set()          # 已确认 kv 表存在的 db 路径
@@ -291,6 +291,7 @@ def _legacy_paths() -> dict[str, Path]:
         "settings": d / "settings.json",
         "credentials": d / "session_cookies.bin",
         "last_sync": d / "last_sync.json",
+        "debug_log": d / "debug.log",
         "run_log": d / "run.log",
         "search_log": d / "search_actions.jsonl",
     }
@@ -301,7 +302,7 @@ def migrate_legacy() -> dict[str, bool]:
 
     * 凭证**原样搬密文 blob**，不解密也不重新加密，零迁移风险；
     * 设置读的是「全量 JSON」，写入时由 :class:`config.Settings` 收敛成 delta；
-    * 两份旧日志按行追加进 ``debug.log`` 后删除，历史不丢但不再各占一个文件；
+    * 三份旧日志按行追加进当前周日志后删除，历史不丢但不再各占一个文件；
     * 两个 ``~/.cache`` 文件同样搬进 kv（各带自己的 ts）。
 
     返回每个旧文件是否成功清理；任何一步失败都不删该文件，下次启动再试。
@@ -351,8 +352,8 @@ def migrate_legacy() -> dict[str, bool]:
         else:
             out[key] = False                          # 写库失败：留着旧文件兜底
 
-    # --- 两份旧日志并入 debug.log
-    for key in ("run_log", "search_log"):
+    # --- 旧版日志文件并入当前周日志
+    for key in ("debug_log", "run_log", "search_log"):
         path = p[key]
         if not path.is_file():
             out[key] = True

@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
-"""长期运行的资源回收：只保留有限份数的日志、导出包与浏览器快照。
+"""长期运行的资源回收：按周删过期日志，只留有限份数的导出包与快照。
 
-应用可能连着开几周不关：每次同步、每轮自动任务都会写日志，每次「导出日志 /
-抓取网页」都会在数据目录里留一个带时间戳的 zip，Edge 异常退出还会留下
-临时 profile 目录。这里给每类产物定一个上限，按修改时间保留最新的几份，
-启动时和每天各跑一次，磁盘占用不再随运行天数线性增长。
+应用可能连着开几周不关：每次同步、每轮自动任务都会写日志（按周分片，
+超过一年由 debug_log.prune_log_files 按整周删除），每次「导出日志 / 抓取网页」
+都会在数据目录里留一个带时间戳的 zip，Edge 异常退出还会留下临时 profile
+目录。这里给每类产物定一个上限，按修改时间保留最新的几份，启动时和每天
+各跑一次，磁盘占用不再随运行天数线性增长。
 
 只清理**本应用自己生成的、可再生的**文件；积分库、凭证、设置、账户目录
 一律不碰。
@@ -16,12 +17,12 @@ from pathlib import Path
 
 from rewards_assistant.core import config, debug_log
 
-MAX_LOG_BACKUPS = debug_log.MAX_LOG_BACKUPS
 MAX_EXPORT_ZIPS = 5                       # run-log-*.zip / rewards-pages-*.zip
 MAX_EXPORT_BYTES = 64 * 1024 * 1024      # 导出包合计上限
 MAX_PROFILE_DIRS = 3                      # 与 browser.prune_automation_profiles 一致
 
-EXPORT_PREFIXES = ("run-log-", "rewards-pages-")
+# 实际导出名用下划线（run-log_YYYYMMDD_HHMMSS.zip），旧版连字符前缀一并兼容。
+EXPORT_PREFIXES = ("run-log_", "rewards-pages_", "run-log-", "rewards-pages-")
 PROFILE_PREFIXES = ("automation_edge_profile_", "claim_edge_profile_")
 
 

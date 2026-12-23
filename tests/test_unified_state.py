@@ -3,7 +3,7 @@
 
 目标：
 * 积分库 / 设置 / 凭证 / 最近同步 / 两个缓存**全部在一个** ``rewards.db``；
-* 运行日志**只有** ``debug.log`` 一份；
+* 运行日志按 ISO 周分片，同一时刻**只有**一份、无冗余；
 * 设置只存 delta，不把默认值再抄一份；
 * 库损坏 → 删除损坏文件 → 重建 → 回默认设置，不让应用起不来；
 * 单个 kv 值损坏只影响该项；写不进盘时各有备选方案；
@@ -261,15 +261,19 @@ def test_no_second_state_file_is_created_by_production_code():
 
     dbg = (root / "core" / "debug_log.py").read_text("utf-8")
     assert "_append(log_path()" not in dbg
-    assert "def run_log_view(" in dbg and "def action_log_view(" in dbg
+    assert "def write_action(" in dbg
+    assert "def run_log_view(" not in dbg and "def action_log_view(" not in dbg
+    assert "MAX_LOG_BACKUPS" not in dbg
 
     win = (root / "ui/main_window.py").read_text("utf-8")
     assert 'data_dir() / "run.log"' not in win
     assert '"run-session.log"' not in win
-    assert "debug_log.run_log_view(raw)" in win
+    assert "debug_log.run_log_view" not in win
+    assert 'z.write(dbg, arcname=dbg.name)' in win
 
     api = (root / "automation" / "api.py").read_text("utf-8")
-    assert '"ACTION " + json.dumps(rec' in api
+    assert "debug_log.write_action(rec)" in api
+    assert 'self.fp' not in api
 
     for pkg, rel in (("core", "config.py"), ("core", "sync_state.py"),
                      ("automation", "geo.py"), ("core", "trends.py")):

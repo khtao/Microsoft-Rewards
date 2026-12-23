@@ -25,7 +25,6 @@ from __future__ import annotations
 
 import re
 import zipfile
-from collections import deque
 from datetime import datetime
 from pathlib import Path
 from typing import Any, List, Optional, Tuple
@@ -39,7 +38,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from rewards_assistant.core import debug_log, instances
+from rewards_assistant.core import config, debug_log, instances
 from rewards_assistant.core.auth import AuthManager
 from rewards_assistant.automation.browser import browser_error_hint
 from rewards_assistant.core.config import (APP_VERSION, Settings, data_dir,
@@ -925,7 +924,6 @@ class ModernMainWindow(QWidget):
         theme.set_scheme(theme.resolve_theme(self.prefs["ui_theme"]))
         self._workers: List[QThread] = []
         self._login_ok: Optional[bool] = None
-        self._log_lines: deque[str] = deque(maxlen=500)
         self._syncing = False
         self._stopping = False
         # 积分日历：可切换集合 = 有积分且非未来的月份；None 表示跟随最近的
@@ -1094,7 +1092,8 @@ class ModernMainWindow(QWidget):
 
     def _wire_runner(self) -> None:
         self.runner.status.connect(self.set_status_message)
-        self.runner.log.connect(lambda a, d: self.log(f"{a} {d}".strip()[:500]))
+        # 每个搜索事件已由 ActionLogger → debug_log.write_action 落一次盘，
+        # 这里不再把同一事件重述成第二条 INFO。
         self.runner.progress.connect(
             lambda cur, total: self.set_status_message(
                 f"正在搜索，第 {cur} 项，共 {total} 项"))
@@ -1240,7 +1239,7 @@ class ModernMainWindow(QWidget):
             self.home.set_login_badge(ok)
         self.sync_claim_state()
         # 同步链路会反复上报同一登录态；只在文案真的变化时写一条日志，
-        # 避免 debug.log 里堆满重复的「登录状态：已登录」。
+        # 避免周日志里堆满重复的「登录状态：已登录」。
         label = "登录状态：" + str(text)
         if label != getattr(self, "_last_login_log", ""):
             self._last_login_log = label
@@ -1572,15 +1571,14 @@ class ModernMainWindow(QWidget):
     # ------------------------------------------------------------ 日志 / 抓取
 
     def log(self, message: str) -> None:
-        """唯一运行日志 ``debug.log``：一条 INFO，不再另写一份 run.log。"""
+        """当前周的唯一运行日志：一条 INFO，不写第二份、不存内存副本。"""
         clean = redact(message)
-        line = f"[{datetime.now().strftime('%H:%M:%S')}] {clean}"
-        self._log_lines.append(line)   # deque(maxlen) 自动丢弃最旧一行，不整表拷贝
         if self.prefs.get("ui_log_enabled", True):
             # debug_log 内部还会脱敏一层；这里传已处理的文本即可，不重复调用。
             debug_log.info("ui", clean)
 
     def export_logs(self) -> None:
+        """导出当前周日志：zip 里只有一份 .log，没有任何派生视图或说明文件。"""
         default = str(data_dir() / timestamped_zip_name("run-log"))
         path, _ = QFileDialog.getSaveFileName(
             self, tr(self.lang, "export_logs"), default, "Zip (*.zip)")
@@ -1589,31 +1587,13 @@ class ModernMainWindow(QWidget):
         path = ensure_timestamped_zip(path)
         try:
             dbg = debug_log.debug_log_path()
-            # 只读日志尾部：长期运行后不把整份文件加载进内存。
-            raw = debug_log.read_recent_text()
             with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
-                # 磁盘只有 debug.log 一份；run.log / search_actions.jsonl 都是
-                # 导出时按级别或前缀生成的视图，不另存重复内容。
-                summary = debug_log.run_log_view(raw)
-                z.writestr("run.log", summary or "\n".join(self._log_lines) + "\n")
                 if dbg.exists():
-                    z.write(dbg, arcname="debug.log")
-                actions = debug_log.action_log_view(raw)
-                if actions.strip():
-                    z.writestr("search_actions.jsonl", actions)
-                notes = [
-                    "运行日志已脱敏；分享前请再自行检查。",
-                    f"导出时间：{datetime.now():%Y-%m-%d %H:%M:%S}",
-                    "应用只在数据目录保留 debug.log 一份运行日志；",
-                    "run.log 是从中过滤出的日常操作级视图（不含 DEBUG 与堆栈）。",
-                    "search_actions.jsonl 是从 ACTION 前缀行还原的结构化行为日志。",
-                    "debug.log：DEBUG 细目与 ERROR 完整堆栈，含异常类型、",
-                    "traceback 与上下文键值，用于排查问题。",
-                ]
-                z.writestr("README.txt", "\n".join(notes) + "\n")
+                    z.write(dbg, arcname=dbg.name)
+                else:
+                    z.writestr(config.week_log_name(), "")
             self.home.set_detail("运行日志已导出：" + path)
             self.log("已导出运行日志：" + Path(path).name)
-            debug_log.debug("export", "运行日志 zip 已导出", path=path)
         except Exception as exc:
             debug_log.error("export", "导出运行日志失败", exc=exc, path=path)
             self.home.set_detail("导出失败：" + redact(str(exc))[:100])

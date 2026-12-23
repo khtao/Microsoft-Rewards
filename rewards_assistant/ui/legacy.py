@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from rewards_assistant.core import debug_log
-from rewards_assistant.automation.api import default_log_path, run_human_search
+from rewards_assistant.automation.api import run_human_search
 from rewards_assistant.automation.browser import browser_error_hint, find_edge_binary, is_root
 from rewards_assistant.core.pending import planned_rounds
 from rewards_assistant.core.trends import HTTP_SOURCES
@@ -133,7 +133,6 @@ class SearchRunner(QObject):
             headless=False,
             copy_profile=False,
             keep_open=0.0,
-            log_file=default_log_path(),
         )
 
     @staticmethod

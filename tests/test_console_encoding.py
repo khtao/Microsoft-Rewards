@@ -147,4 +147,9 @@ def test_debug_log_file_stays_utf8_so_chinese_is_not_lost():
     assert b"SURVIVED" in proc.stdout
     assert 'encode("utf-8")' in \
         (ROOT / "rewards_assistant" / "core" / "debug_log.py").read_text("utf-8")
-    assert debug_log.DEBUG_LOG_NAME == "debug.log"
+    from rewards_assistant.core import config
+    assert config.WEEK_LOG_RE.match(config.week_log_name()), \
+        "运行日志按周命名（周一起止日期）"
+    assert debug_log.debug_log_path().name == config.week_log_name()
+    assert "def run_log_view" not in (ROOT / "rewards_assistant" / "core" /
+                                      "debug_log.py").read_text("utf-8")

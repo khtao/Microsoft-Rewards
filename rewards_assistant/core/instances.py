@@ -10,7 +10,7 @@
 
 * ``rewards.db``（积分历史、任务、定时计划、设置、同步状态、缓存、凭证）
 * ``browser_profile/``（登录窗口的 Playwright profile）
-* ``debug.log``（唯一运行日志）/ 自动化快照目录 / XDG 缓存
+* 按周分片的唯一运行日志 / 自动化快照目录 / XDG 缓存
 * 单实例 IPC key、Windows AppUserModelID、开机自启项
 
 ``instance.json`` 额外保存昵称 ``label``、头像 ``icon`` / ``color``、显示

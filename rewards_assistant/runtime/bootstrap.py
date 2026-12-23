@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -54,12 +55,17 @@ _LEGACY_DEFAULT_FILES = frozenset({
 })
 _LEGACY_DEFAULT_DIRS = frozenset({"browser_profile", "cache"})
 _LEGACY_PROFILE_PREFIXES = ("automation_edge_profile_", "claim_edge_profile_")
+# 与 config.WEEK_LOG_RE 同形；启动器保持纯标准库，不导入数据层。
+_WEEK_LOG_RE = re.compile(
+    r"^\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}\.log$")
 
 
 def _is_legacy_default_item(p: Path) -> bool:
     """是否旧版「根目录即 default 数据目录」留下的条目。"""
     if p.name in _LEGACY_DEFAULT_FILES or p.name in _LEGACY_DEFAULT_DIRS:
         return True
+    if _WEEK_LOG_RE.match(p.name):
+        return True                      # 按周分片的运行日志
     return any(p.name.startswith(x) for x in _LEGACY_PROFILE_PREFIXES)
 
 

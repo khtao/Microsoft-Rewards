@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from rewards_assistant.automation import api; from rewards_assistant.core import autostart, config, credentials, instances
+from rewards_assistant.core import autostart, config, credentials, instances
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -55,10 +55,11 @@ def test_all_data_paths_are_per_instance(monkeypatch):
     monkeypatch.setenv(config.ENV_INSTANCE, "acct-2")
     home = config.base_data_dir() / "acct-2"
     assert config.data_dir() == home
-    # 逻辑路径仍按实例隔离；常态下真正落盘的只有 rewards.db + debug.log。
+    # 逻辑路径仍按实例隔离；常态下真正落盘的只有 rewards.db + 当前周日志。
+    week_log = config.week_log_name()
     for fn, name in ((config.db_path, "rewards.db"),
-                     (config.log_path, "debug.log"),
-                     (config.search_log_path, "debug.log"),
+                     (config.log_path, week_log),
+                     (config.search_log_path, week_log),
                      (config.credentials_path, "session_cookies.bin"),
                      (config._settings_path, "settings.json")):
         assert fn() == home / name
@@ -66,7 +67,7 @@ def test_all_data_paths_are_per_instance(monkeypatch):
     assert config.profile_dir() == home / "browser_profile"
     assert credentials.CookieStore().path == home / "session_cookies.bin"
     assert credentials.data_dir() == home
-    assert str(api.default_log_path()) == str(home / "debug.log")
+    assert str(config.week_log_path()) == str(home / week_log)
     assert config.single_instance_key().endswith("_acct-2")
     assert config.autostart_name() == "MSRewardsAssistant_acct-2"
     assert "积分管理助手" in config.window_title()

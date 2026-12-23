@@ -180,9 +180,15 @@ def test_app_records_result_on_sync_ok_and_fail(isolated):
     app_mod.Application._on_sync_ok(ctl, payload)
     assert sync_state.last()["ok"] is True
 
-    app_mod.Application._on_sync_fail(ctl, "网络或服务异常（保留登录状态）")
+    # 超时 / 429 / 5xx 一类瞬时错误：不当成登录失效、不写失败状态、
+    # 不弹通知，只静默退避重试（低内存休眠与刚唤醒时最常见）。
+    app_mod.Application._on_sync_fail(ctl, "网络/服务暂时不可用（超时、429 或 5xx）")
     got = sync_state.last()
-    assert got["ok"] is False and "网络或服务异常" in got["detail"]
+    assert got["ok"] is True, "瞬时网络错误不污染登录/同步状态"
+
+    app_mod.Application._on_sync_fail(ctl, "未登录或会话已过期")
+    got = sync_state.last()
+    assert got["ok"] is False and "未登录" in got["detail"]
 
 
 def test_skipped_sync_does_not_refresh_timestamp(isolated):

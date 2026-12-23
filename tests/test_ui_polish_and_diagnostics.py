@@ -293,13 +293,15 @@ def test_single_log_file_and_export_view(monkeypatch, tmp_path):
     # 一条记录只落一次，不再是 run.log + debug.log 双写
     assert dbg.count("卡片已点击") == 1
 
-    view = debug_log.run_log_view(dbg)
-    assert "[INFO] 同步完成" in view and "[ERROR] 同步失败" in view
-    assert "卡片已点击" not in view and "traceback" not in view.lower()
-    assert "ValueError" not in view, "摘要视图不带堆栈"
-    # 行为日志以 ACTION 前缀存在同一文件里，导出时可还原
-    assert debug_log.action_log_view("ACTION {\"action\":\"x\"}\n[INFO] y\n") == \
-        '{"action":"x"}\n'
+    # 没有任何派生视图文件：磁盘上只有当前周这一份日志
+    assert not hasattr(debug_log, "run_log_view")
+    assert not hasattr(debug_log, "action_log_view")
+    assert len(list(config.data_dir().glob("*.log"))) == 1
+    assert dbg.count("同步完成") == 1 and dbg.count("同步失败") == 1
+    # 结构化事件与流水记录共用同一份文件，一条事件只落一次
+    debug_log.write_action({"action": "geo", "detail": "CN"})
+    dbg = debug_log.debug_log_path().read_text("utf-8")
+    assert dbg.count('ACTION {"action": "geo"') == 1
     debug_log._ENABLED = None
 
 
@@ -315,7 +317,7 @@ def test_debug_log_can_be_disabled_and_is_instance_scoped(monkeypatch, tmp_path)
     assert before == after
     debug_log.error("sync", "still written")
     assert "[ERROR]" in debug_log.debug_log_path().read_text("utf-8")
-    assert debug_log.debug_log_path().name == "debug.log"
+    assert debug_log.debug_log_path().name == config.week_log_name()
     assert debug_log.debug_log_path().parent == config.data_dir()
     assert config.DEFAULT_SETTINGS["debug_log_enabled"] is True
     debug_log._ENABLED = None
@@ -353,12 +355,13 @@ def test_export_dialogs_use_timestamped_defaults_and_debug_log():
     assert 'timestamped_zip_name("run-log")' in text
     assert 'timestamped_zip_name("rewards-pages")' in text
     assert text.count("ensure_timestamped_zip(path)") == 2
-    assert 'z.write(dbg, arcname="debug.log")' in text
-    assert "debug_log.run_log_view(raw)" in text
-    assert "debug_log.action_log_view(raw)" in text
-    # 不再单独存一份与 debug.log 重复的 run-session.log
+    assert 'z.write(dbg, arcname=dbg.name)' in text
+    # 导出只有一份周日志，不再生成派生视图与说明文件
+    assert "run_log_view" not in text and "action_log_view" not in text
     assert '"run-session.log"' not in text
-    assert "导出时间" in text
+    export = text.split("def export_logs", 1)[1].split("def capture_html", 1)[0]
+    assert '"run.log"' not in export
+    assert '"README.txt"' not in export and "导出时间" not in export
 
 
 def test_capture_zip_readme_has_export_time(monkeypatch, tmp_path):

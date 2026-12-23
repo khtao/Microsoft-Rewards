@@ -38,11 +38,15 @@ def test_no_unused_qt_import_in_login_guide():
     assert "QWidget" in src
 
 
-def test_log_buffer_is_bounded_deque():
+def test_ui_does_not_keep_a_second_in_memory_log_copy():
+    """界面不再缓存 deque 副本：一条记录只经 debug_log 落一次盘。"""
     src = _src("rewards_assistant/ui/main_window.py")
-    assert "from collections import deque" in src
-    assert "deque(maxlen=500)" in src
-    assert "self._log_lines[-500:]" not in src, "每条日志整表拷贝已回退"
+    assert "from collections import deque" not in src
+    assert "deque(maxlen=500)" not in src
+    assert "_log_lines" not in src
+    assert "debug_log.info(\"ui\", clean)" in src
+    assert "self.runner.log.connect" not in src, \
+        "搜索事件已由 write_action 落盘，不再重述成第二条 INFO"
 
 
 # ---------------------------------------------------------------- 2. 重复逻辑收拢

@@ -26,7 +26,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 # ------------------------------------------------------- ActionLogger 收尾语义
 
-def test_close_records_error_reason_instead_of_done(tmp_path):
+def test_close_records_error_reason_instead_of_done(tmp_path, monkeypatch):
+    from rewards_assistant.core import config, debug_log
+
+    monkeypatch.setenv("MS_REWARDS_HOME", str(tmp_path))
+    config.clear_path_cache()
     recs = []
     log = api.ActionLogger(tmp_path / "a.jsonl", "sid1", verbose=False,
                            callback=recs.append)
@@ -37,7 +41,11 @@ def test_close_records_error_reason_instead_of_done(tmp_path):
     end = [d for a, d in actions if a == "session_end"]
     assert end == ["error: RuntimeError: Edge 启动失败"]
     assert "done" not in end[0]
-    assert (tmp_path / "a.jsonl").is_file()
+    # 不再有第二份行为日志文件；所有事件都在当前周那一份日志里
+    assert not (tmp_path / "a.jsonl").exists()
+    text = debug_log.debug_log_path().read_text("utf-8")
+    assert text.count("ACTION ") == len(recs)
+    assert '"session_end"' in text
 
 
 def test_close_defaults_to_ok(tmp_path):
@@ -202,7 +210,8 @@ def test_worker_error_log_is_single_line_with_reason(tmp_path, monkeypatch):
 
 def test_runner_log_limit_keeps_full_reason():
     mw = (ROOT / "rewards_assistant" / "ui" / "main_window.py").read_text("utf-8")
-    assert "self.runner.log.connect(lambda a, d: self.log(f\"{a} {d}\".strip()[:500]))" in mw
+    # 搜索事件由 write_action 落一次盘，界面不再重述成第二条 INFO
+    assert "self.runner.log.connect" not in mw
     assert "[:200]" not in mw
     lg = (ROOT / "rewards_assistant" / "ui" / "legacy.py").read_text("utf-8")
     assert 'self.sig.log.emit("error", reason)' in lg
